@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ふたりの思い出">
+<meta name="theme-color" content="#fff6f4">
+<meta name="robots" content="noindex, nofollow">
+<title>ふたりの思い出</title>
+<link rel="apple-touch-icon" id="touchIcon">
+<style>
+:root{
+  --bg:#fff6f4; --card:#ffffff; --ink:#3b2a2a; --sub:#8a7272; --line:#f0dcd8;
+  --accent:#e8737f; --accent-soft:#fde3e5; --shadow:0 2px 12px rgba(120,60,60,.08);
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#1d1617; --card:#2a2122; --ink:#f5e9e8; --sub:#b49c9c; --line:#3d3031;
+    --accent:#f08a95; --accent-soft:#4a2c30; --shadow:0 2px 12px rgba(0,0,0,.3); }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN",sans-serif;
+  font-size:16px;line-height:1.55}
+body{padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 18px 8px;
+  display:flex;align-items:center;justify-content:space-between}
+header h1{font-size:20px;margin:0;font-weight:700}
+main{padding:4px 16px 24px;max-width:640px;margin:0 auto}
+.card{background:var(--card);border-radius:18px;padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
+.muted{color:var(--sub);font-size:13px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.btn{background:var(--accent);color:#fff;border-radius:12px;padding:12px 16px;font-weight:600;width:100%}
+.btn.ghost{background:var(--accent-soft);color:var(--accent)}
+.btn.danger{background:transparent;color:#d05050;border:1px solid #e9b8b8}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+input,textarea,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);
+  border-radius:12px;padding:11px 12px;width:100%;font-size:16px}
+textarea{min-height:120px;resize:vertical}
+label{display:block;font-size:13px;color:var(--sub);margin:12px 0 4px}
+
+/* home */
+.hero{text-align:center;padding:26px 16px}
+.hero .names{font-size:15px;color:var(--sub)}
+.hero .days{font-size:56px;font-weight:800;color:var(--accent);line-height:1.1;margin:6px 0}
+.hero .days small{font-size:20px;font-weight:600}
+.hero .since{font-size:13px;color:var(--sub)}
+.ann{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.ann:first-of-type{border-top:0}
+.ann .left .t{font-weight:600}
+.ann .cd{color:var(--accent);font-weight:700;white-space:nowrap}
+.ann .cd.today{background:var(--accent);color:#fff;border-radius:999px;padding:2px 10px}
+.onthisday img{width:100%;border-radius:12px;aspect-ratio:4/3;object-fit:cover;margin-top:8px}
+
+/* timeline */
+.search{margin-bottom:12px}
+.month{font-size:13px;font-weight:700;color:var(--sub);margin:18px 4px 8px}
+.mem{display:flex;gap:12px;align-items:center;cursor:pointer}
+.mem .thumb{width:72px;height:72px;border-radius:12px;object-fit:cover;flex:0 0 72px;background:var(--accent-soft);
+  display:flex;align-items:center;justify-content:center;font-size:28px}
+.mem .body{min-width:0;flex:1}
+.mem .title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mem .snip{font-size:13px;color:var(--sub);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.empty{text-align:center;color:var(--sub);padding:50px 10px}
+.empty .big{font-size:44px}
+
+/* gallery */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;border-radius:14px;overflow:hidden}
+.grid img{width:100%;aspect-ratio:1;object-fit:cover;display:block;cursor:pointer}
+
+/* nav */
+nav{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--line);
+  display:flex;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--sub);padding:4px 0}
+nav button .i{font-size:22px;line-height:1.2}
+nav button.on{color:var(--accent);font-weight:600}
+.fab{position:fixed;right:18px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:11;width:58px;height:58px;border-radius:50%;
+  background:var(--accent);color:#fff;font-size:30px;box-shadow:0 6px 18px rgba(232,115,127,.45)}
+
+/* sheet */
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:20;display:none}
+.sheet{position:fixed;left:0;right:0;bottom:0;top:env(safe-area-inset-top);z-index:21;background:var(--bg);
+  border-radius:18px 18px 0 0;overflow-y:auto;transform:translateY(100%);transition:transform .25s ease;
+  padding:0 16px calc(24px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
+.sheet.open{transform:none}
+.sheet-head{position:sticky;top:0;background:var(--bg);display:flex;justify-content:space-between;align-items:center;
+  padding:14px 0 10px;z-index:2}
+.sheet-head b{font-size:17px}
+.sheet-head button{color:var(--accent);font-weight:600;padding:4px 2px}
+.photos-edit{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.photos-edit .ph{position:relative;width:84px;height:84px}
+.photos-edit .ph img{width:100%;height:100%;object-fit:cover;border-radius:10px}
+.photos-edit .ph button{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;
+  background:#000a;color:#fff;font-size:14px;line-height:24px}
+.photos-edit .add{width:84px;height:84px;border-radius:10px;border:2px dashed var(--line);color:var(--sub);
+  display:flex;align-items:center;justify-content:center;font-size:28px}
+.detail-photos img{width:100%;border-radius:14px;margin-bottom:8px;display:block;cursor:pointer}
+.detail h2{margin:4px 0 2px;font-size:22px}
+.detail .note{white-space:pre-wrap;margin-top:12px}
+.chip{display:inline-block;background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:2px 10px;font-size:12px;margin:6px 6px 0 0}
+.viewer{position:fixed;inset:0;background:#000;z-index:40;display:none;align-items:center;justify-content:center}
+.viewer img{max-width:100%;max-height:100%}
+.viewer button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;color:#fff;font-size:28px}
+.toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  background:#000c;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:50;display:none}
+.hint{background:var(--accent-soft);color:var(--ink);border-radius:14px;padding:12px 14px;font-size:13px;margin-bottom:14px}
+.hidden{display:none!important}
+.mood{display:flex;gap:6px;flex-wrap:wrap}
+.mood button{font-size:24px;padding:4px 8px;border-radius:10px;border:1px solid transparent}
+.mood button.on{background:var(--accent-soft);border-color:var(--accent)}
+</style>
+</head>
+<body>
+
+<header><h1 id="headTitle">ふたりの思い出</h1><span class="muted" id="headSub"></span></header>
+<main id="view"></main>
+
+<button class="fab" id="fab" aria-label="思い出を追加">＋</button>
+<nav>
+  <button data-tab="home" class="on"><span class="i">🏠</span>ホーム</button>
+  <button data-tab="list"><span class="i">📖</span>思い出</button>
+  <button data-tab="photos"><span class="i">🖼️</span>写真</button>
+  <button data-tab="settings"><span class="i">⚙️</span>設定</button>
+</nav>
+
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet"></div>
+<div class="viewer" id="viewer"><img id="viewerImg" alt=""><button id="viewerClose">✕</button></div>
+<div class="toast" id="toast"></div>
+<input type="file" id="fileInput" accept="image/*" multiple class="hidden">
+<input type="file" id="importInput" accept="application/json,.json" class="hidden">
+
+<script>
+"use strict";
+/* ========== storage (IndexedDB, all on this device) ========== */
+const DB_NAME = "omoide", DB_VER = 1;
+let dbp = null;
+function db(){
+  if (!dbp) dbp = new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, DB_VER);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains("memories")) d.createObjectStore("memories", {keyPath:"id"});
+      if (!d.objectStoreNames.contains("kv")) d.createObjectStore("kv");
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+async function tx(store, mode, fn){
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction(store, mode);
+    const s = t.objectStore(store);
+    let out;
+    Promise.resolve(fn(s)).then(v => out = v);
+    t.oncomplete = () => res(out);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error);
+  });
+}
+const reqP = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const Mem = {
+  all: () => tx("memories","readonly", s => reqP(s.getAll())),
+  put: m => tx("memories","readwrite", s => { s.put(m); }),
+  del: id => tx("memories","readwrite", s => { s.delete(id); }),
+  clear: () => tx("memories","readwrite", s => { s.clear(); }),
+};
+const KV = {
+  get: k => tx("kv","readonly", s => reqP(s.get(k))),
+  set: (k,v) => tx("kv","readwrite", s => { s.put(v,k); }),
+};
+
+/* ========== state ========== */
+let memories = [];
+let settings = { me:"", her:"", start:"", herBirthday:"", myBirthday:"", custom:[] , lastBackup:""};
+let tab = "home";
+let query = "";
+
+/* ========== helpers ========== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+function todayStr(){ const d=new Date(); return ymd(d); }
+function ymd(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function parse(s){ const [y,m,d]=s.split("-").map(Number); return new Date(y,m-1,d); }
+function daysBetween(a,b){ return Math.round((parse(ymd(b)) - parse(ymd(a))) / 86400000); }
+const WD = ["日","月","火","水","木","金","土"];
+function jp(s){ if(!s) return ""; const d=parse(s); return `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日(${WD[d.getDay()]})`; }
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.style.display="block"; clearTimeout(toast._t); toast._t=setTimeout(()=>t.style.display="none",2200); }
+const MOODS = ["😊","🥰","😂","🎉","🍽️","✈️","🌸","🌙","😢","💤"];
+
+/* image compress -> JPEG dataURL (keeps the storage small) */
+function compress(file, max=1600, q=0.82){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      let {width:w, height:h} = img;
+      const r = Math.min(1, max / Math.max(w,h));
+      w = Math.round(w*r); h = Math.round(h*r);
+      const c = document.createElement("canvas"); c.width=w; c.height=h;
+      c.getContext("2d").drawImage(img,0,0,w,h);
+      URL.revokeObjectURL(url);
+      res(c.toDataURL("image/jpeg", q));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("画像を読み込めませんでした")); };
+    img.src = url;
+  });
+}
+
+/* ========== anniversaries ========== */
+function nextYearly(dateStr, from){
+  const d = parse(dateStr);
+  let n = new Date(from.getFullYear(), d.getMonth(), d.getDate());
+  if (n < parse(ymd(from))) n = new Date(from.getFullYear()+1, d.getMonth(), d.getDate());
+  return n;
+}
+function upcoming(){
+  const now = new Date(), list = [];
+  if (settings.start){
+    const s = parse(settings.start);
+    const passed = daysBetween(s, now);
+    // 100日ごとの節目
+    const next100 = Math.max(100, Math.ceil((passed||1)/100)*100);
+    const d100 = new Date(s); d100.setDate(d100.getDate()+next100);
+    list.push({t:`付き合って${next100}日`, date:d100});
+    // 毎年の記念日
+    const ny = nextYearly(settings.start, now);
+    const years = ny.getFullYear() - s.getFullYear();
+    if (years > 0) list.push({t:`${years}周年記念日`, date:ny});
+    // 毎月の記念日（月記念）
+    const md = s.getDate();
+    let m = new Date(now.getFullYear(), now.getMonth(), md);
+    if (m < parse(ymd(now))) m = new Date(now.getFullYear(), now.getMonth()+1, md);
+    const months = (m.getFullYear()-s.getFullYear())*12 + m.getMonth()-s.getMonth();
+    if (months > 0 && months % 12 !== 0) list.push({t:`${months}ヶ月記念日`, date:m});
+  }
+  if (settings.herBirthday) list.push({t:`${settings.her||"彼女"}の誕生日 🎂`, date:nextYearly(settings.herBirthday, now)});
+  if (settings.myBirthday) list.push({t:`${settings.me||"自分"}の誕生日 🎂`, date:nextYearly(settings.myBirthday, now)});
+  for (const c of settings.custom||[]){
+    if (!c.date) continue;
+    const date = c.yearly ? nextYearly(c.date, now) : parse(c.date);
+    if (!c.yearly && date < parse(ymd(now))) continue;
+    list.push({t:c.name, date});
+  }
+  return list.map(x => ({...x, in: daysBetween(now, x.date)})).sort((a,b)=>a.in-b.in);
+}
+
+/* ========== render ========== */
+function setTab(t){
+  tab = t;
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab===t));
+  render();
+  window.scrollTo(0,0);
+}
+function render(){
+  const v = $("#view");
+  $("#fab").classList.toggle("hidden", tab==="settings");
+  $("#headSub").textContent = "";
+  if (tab==="home") v.innerHTML = renderHome();
+  else if (tab==="list") v.innerHTML = renderList();
+  else if (tab==="photos") v.innerHTML = renderPhotos();
+  else v.innerHTML = renderSettings();
+  bindView();
+}
+
+function renderHome(){
+  let h = "";
+  const standalone = window.navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  if (!standalone) h += `<div class="hint">📱 Safariの共有ボタン →「ホーム画面に追加」で、アプリのように使えます。<br>データはこのiPhoneの中だけに保存されます。</div>`;
+  if (!settings.start){
+    h += `<div class="card hero"><div class="big" style="font-size:44px">💞</div>
+      <p>まずは付き合い始めた日を登録しよう</p>
+      <button class="btn" data-go="settings">設定する</button></div>`;
+  } else {
+    const n = daysBetween(parse(settings.start), new Date()) + 1;
+    const names = (settings.me||settings.her) ? `${esc(settings.me||"わたし")} ♡ ${esc(settings.her||"あなた")}` : "ふたり";
+    h += `<div class="card hero"><div class="names">${names}</div>
+      <div class="days">${n.toLocaleString()}<small> 日目</small></div>
+      <div class="since">${jp(settings.start)} から</div></div>`;
+  }
+  const up = upcoming().slice(0,5);
+  if (up.length){
+    h += `<div class="card"><b>次の記念日</b>`;
+    for (const a of up){
+      h += `<div class="ann"><div class="left"><div class="t">${esc(a.t)}</div><div class="muted">${jp(ymd(a.date))}</div></div>
+        <div class="cd ${a.in===0?"today":""}">${a.in===0?"今日！":"あと"+a.in+"日"}</div></div>`;
+    }
+    h += `</div>`;
+  }
+  // 「去年の今日」など
+  const md = todayStr().slice(5);
+  const ty = new Date().getFullYear();
+  const otd = memories.filter(m => m.date.slice(5)===md && Number(m.date.slice(0,4))<ty);
+  if (otd.length){
+    h += `<div class="card onthisday"><b>📅 過去の今日</b>`;
+    for (const m of otd){
+      h += `<div class="mem" data-open="${m.id}" style="margin-top:10px"><div class="body">
+        <div class="muted">${ty-Number(m.date.slice(0,4))}年前</div><div class="title">${esc(m.title||"無題")}</div></div></div>
+        ${m.photos?.[0]?`<img src="${m.photos[0]}" data-open="${m.id}" alt="">`:""}`;
+    }
+    h += `</div>`;
+  }
+  // 最近の思い出
+  const recent = sorted().slice(0,3);
+  h += `<div class="card"><div style="display:flex;justify-content:space-between"><b>最近の思い出</b><span class="muted">${memories.length}件</span></div>`;
+  if (!recent.length) h += `<p class="muted">右下の ＋ から最初の思い出を残そう</p>`;
+  for (const m of recent) h += `<div style="margin-top:12px">${memRow(m)}</div>`;
+  h += `</div>`;
+  if (memories.length && needBackupNag()){
+    h += `<div class="hint">💾 前回のバックアップから時間が経っています。<button style="color:var(--accent);font-weight:600" data-go="settings">設定</button> から保存しておくと安心です。</div>`;
+  }
+  return h;
+}
+function needBackupNag(){
+  if (!settings.lastBackup) return memories.length >= 3;
+  return daysBetween(parse(settings.lastBackup), new Date()) > 30;
+}
+function sorted(){ return [...memories].sort((a,b)=> b.date.localeCompare(a.date) || b.createdAt-a.createdAt); }
+function memRow(m){
+  const th = m.photos?.[0] ? `<img class="thumb" src="${m.photos[0]}" alt="">` : `<div class="thumb">${m.mood||"💗"}</div>`;
+  return `<div class="mem" data-open="${m.id}">${th}<div class="body">
+    <div class="muted">${jp(m.date)}${m.place?" ・ 📍"+esc(m.place):""}</div>
+    <div class="title">${m.mood&&m.photos?.[0]?m.mood+" ":""}${esc(m.title||"無題")}</div>
+    <div class="snip">${esc(m.note||"")}</div></div></div>`;
+}
+function renderList(){
+  let h = `<input class="search" type="search" placeholder="🔍 タイトル・メモ・場所で検索" value="${esc(query)}" id="q">`;
+  const q = query.trim().toLowerCase();
+  const list = sorted().filter(m => !q || [m.title,m.note,m.place].join(" ").toLowerCase().includes(q));
+  if (!list.length) return h + `<div class="empty"><div class="big">📖</div>${q?"見つかりませんでした":"まだ思い出がありません<br>右下の ＋ から追加しよう"}</div>`;
+  let cur = "";
+  for (const m of list){
+    const ym = m.date.slice(0,7);
+    if (ym !== cur){ if(cur) h += `</div>`; cur = ym; const [y,mo]=ym.split("-"); h += `<div class="month">${y}年${Number(mo)}月</div><div class="card">`; }
+    else h += `<div style="height:12px"></div>`;
+    h += memRow(m);
+  }
+  return h + `</div>`;
+}
+function renderPhotos(){
+  const ps = [];
+  for (const m of sorted()) (m.photos||[]).forEach((p,i)=>ps.push({p, id:m.id}));
+  if (!ps.length) return `<div class="empty"><div class="big">🖼️</div>写真つきの思い出を追加するとここに並びます</div>`;
+  $("#headSub").textContent = ps.length + "枚";
+  return `<div class="grid">${ps.map(x=>`<img src="${x.p}" data-open="${x.id}" loading="lazy" alt="">`).join("")}</div>`;
+}
+function renderSettings(){
+  const s = settings;
+  let h = `<div class="card"><b>ふたりのこと</b>
+    <div class="row"><div><label>自分の名前</label><input id="s_me" value="${esc(s.me)}" placeholder="例：こやた"></div>
+    <div><label>彼女の名前</label><input id="s_her" value="${esc(s.her)}" placeholder="例：はな"></div></div>
+    <label>付き合い始めた日</label><input type="date" id="s_start" value="${esc(s.start)}">
+    <div class="row"><div><label>彼女の誕生日</label><input type="date" id="s_hb" value="${esc(s.herBirthday)}"></div>
+    <div><label>自分の誕生日</label><input type="date" id="s_mb" value="${esc(s.myBirthday)}"></div></div>
+    <div style="height:14px"></div><button class="btn" id="saveSettings">保存</button></div>`;
+  h += `<div class="card"><b>その他の記念日</b><div class="muted">初デートの日、初めて旅行した日など</div>`;
+  (s.custom||[]).forEach((c,i)=>{
+    h += `<div class="ann"><div class="left"><div class="t">${esc(c.name)}</div><div class="muted">${jp(c.date)}${c.yearly?" ・ 毎年":""}</div></div>
+      <button class="muted" data-delcustom="${i}">削除</button></div>`;
+  });
+  h += `<label>名前</label><input id="c_name" placeholder="例：初デート">
+    <div class="row"><div><label>日付</label><input type="date" id="c_date"></div>
+    <div><label>くり返し</label><select id="c_yearly"><option value="1">毎年</option><option value="0">1回だけ</option></select></div></div>
+    <div style="height:12px"></div><button class="btn ghost" id="addCustom">記念日を追加</button></div>`;
+  h += `<div class="card"><b>バックアップ</b>
+    <p class="muted" style="margin:4px 0 12px">データはこのiPhoneのSafari内だけに保存されています。機種変更やデータ消去に備えて、ときどきファイルに書き出して「ファイル」アプリやiCloud Driveに保存しておいてください。<br>前回：${s.lastBackup?jp(s.lastBackup):"まだ"}</p>
+    <div class="row"><button class="btn" id="exportBtn">書き出す</button><button class="btn ghost" id="importBtn">読み込む</button></div>
+    <p class="muted" id="usage" style="margin-top:10px"></p></div>`;
+  h += `<div class="card"><button class="btn danger" id="wipeBtn">すべてのデータを削除</button></div>`;
+  return h;
+}
+
+/* ========== view events ========== */
+function bindView(){
+  const v = $("#view");
+  v.querySelectorAll("[data-open]").forEach(el => el.onclick = e => { e.stopPropagation(); openDetail(el.dataset.open); });
+  v.querySelectorAll("[data-go]").forEach(el => el.onclick = () => setTab(el.dataset.go));
+  const q = $("#q");
+  if (q) q.oninput = () => { query = q.value; const pos=q.selectionStart; render(); const nq=$("#q"); nq.focus(); nq.setSelectionRange(pos,pos); };
+  if (tab==="settings"){
+    $("#saveSettings").onclick = async () => {
+      Object.assign(settings, { me:$("#s_me").value.trim(), her:$("#s_her").value.trim(), start:$("#s_start").value,
+        herBirthday:$("#s_hb").value, myBirthday:$("#s_mb").value });
+      await KV.set("settings", settings); toast("保存しました 💗");
+    };
+    $("#addCustom").onclick = async () => {
+      const name=$("#c_name").value.trim(), date=$("#c_date").value;
+      if (!name || !date) return toast("名前と日付を入れてね");
+      settings.custom = [...(settings.custom||[]), {name, date, yearly:$("#c_yearly").value==="1"}];
+      await KV.set("settings", settings); render(); toast("追加しました");
+    };
+    v.querySelectorAll("[data-delcustom]").forEach(b => b.onclick = async () => {
+      if (!confirm("この記念日を削除しますか？")) return;
+      settings.custom.splice(Number(b.dataset.delcustom),1); await KV.set("settings", settings); render();
+    });
+    $("#exportBtn").onclick = exportData;
+    $("#importBtn").onclick = () => $("#importInput").click();
+    $("#wipeBtn").onclick = async () => {
+      if (!confirm("本当にすべての思い出と設定を削除しますか？\n（元に戻せません）")) return;
+      if (!confirm("最終確認：削除してよいですか？")) return;
+      await Mem.clear(); settings = { me:"", her:"", start:"", herBirthday:"", myBirthday:"", custom:[], lastBackup:"" };
+      await KV.set("settings", settings); memories=[]; render(); toast("削除しました");
+    };
+    if (navigator.storage?.estimate) navigator.storage.estimate().then(e => {
+      const u = $("#usage"); if (u) u.textContent = `使用中：約${(e.usage/1048576).toFixed(1)}MB ・ 思い出${memories.length}件`;
+    });
+  }
+}
+
+/* ========== sheet (add / edit / detail) ========== */
+function openSheet(html){
+  const sh = $("#sheet"); sh.innerHTML = html; sh.scrollTop = 0;
+  $("#sheetBg").style.display = "block";
+  requestAnimationFrame(()=> sh.classList.add("open"));
+}
+function closeSheet(){
+  $("#sheet").classList.remove("open");
+  setTimeout(()=>{ $("#sheetBg").style.display="none"; }, 250);
+}
+$("#sheetBg").onclick = closeSheet;
+
+let draft = null;
+function openEditor(m){
+  draft = m ? JSON.parse(JSON.stringify(m)) : { id:uid(), date:todayStr(), title:"", note:"", place:"", mood:"", photos:[], createdAt:Date.now() };
+  const isNew = !m;
+  openSheet(`<div class="sheet-head"><button id="cancelEd">キャンセル</button><b>${isNew?"思い出を追加":"編集"}</b><button id="saveEd">保存</button></div>
+    <label>日付</label><input type="date" id="e_date" value="${esc(draft.date)}">
+    <label>タイトル</label><input id="e_title" value="${esc(draft.title)}" placeholder="例：初めての水族館">
+    <label>写真</label><div class="photos-edit" id="e_photos"></div>
+    <label>場所</label><input id="e_place" value="${esc(draft.place)}" placeholder="例：江ノ島">
+    <label>気分</label><div class="mood" id="e_mood">${MOODS.map(x=>`<button data-m="${x}" class="${draft.mood===x?"on":""}">${x}</button>`).join("")}</div>
+    <label>メモ</label><textarea id="e_note" placeholder="その日あったこと、話したこと、覚えておきたいこと…">${esc(draft.note)}</textarea>
+    <div style="height:16px"></div><button class="btn" id="saveEd2">保存</button>`);
+  renderDraftPhotos();
+  $("#cancelEd").onclick = closeSheet;
+  $("#saveEd").onclick = $("#saveEd2").onclick = saveDraft;
+  $("#e_mood").querySelectorAll("button").forEach(b => b.onclick = () => {
+    draft.mood = draft.mood===b.dataset.m ? "" : b.dataset.m;
+    $("#e_mood").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.m===draft.mood));
+  });
+}
+function renderDraftPhotos(){
+  const box = $("#e_photos");
+  box.innerHTML = draft.photos.map((p,i)=>`<div class="ph"><img src="${p}" alt=""><button data-rm="${i}">✕</button></div>`).join("")
+    + `<button class="add" id="addPh">＋</button>`;
+  box.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { draft.photos.splice(Number(b.dataset.rm),1); renderDraftPhotos(); });
+  $("#addPh").onclick = () => $("#fileInput").click();
+}
+$("#fileInput").onchange = async e => {
+  const files = [...e.target.files]; e.target.value = "";
+  if (!files.length || !draft) return;
+  toast("写真を読み込み中…");
+  for (const f of files){ try { draft.photos.push(await compress(f)); } catch(err){ toast(err.message); } }
+  renderDraftPhotos();
+};
+async function saveDraft(){
+  draft.date = $("#e_date").value || todayStr();
+  draft.title = $("#e_title").value.trim();
+  draft.place = $("#e_place").value.trim();
+  draft.note = $("#e_note").value;
+  if (!draft.title && !draft.note && !draft.photos.length) return toast("タイトル・メモ・写真のどれかを入れてね");
+  draft.updatedAt = Date.now();
+  try { await Mem.put(draft); } catch(err){ return alert("保存できませんでした：" + err.message); }
+  const i = memories.findIndex(x=>x.id===draft.id);
+  if (i>=0) memories[i]=draft; else memories.push(draft);
+  const id = draft.id; draft = null;
+  closeSheet(); render(); toast("保存しました 💗");
+  return id;
+}
+function openDetail(id){
+  const m = memories.find(x=>x.id===id); if (!m) return;
+  openSheet(`<div class="sheet-head"><button id="closeDt">閉じる</button><b></b><button id="editDt">編集</button></div>
+    <div class="detail">
+      <div class="muted">${jp(m.date)} ・ ${daysAgo(m.date)}</div>
+      <h2>${m.mood?m.mood+" ":""}${esc(m.title||"無題")}</h2>
+      ${m.place?`<span class="chip">📍 ${esc(m.place)}</span>`:""}
+      ${settings.start && m.date>=settings.start?`<span class="chip">付き合って${daysBetween(parse(settings.start),parse(m.date))+1}日目</span>`:""}
+      <div class="detail-photos" style="margin-top:12px">${(m.photos||[]).map(p=>`<img src="${p}" alt="">`).join("")}</div>
+      <div class="note">${esc(m.note||"")}</div>
+      <div style="height:28px"></div>
+      <button class="btn danger" id="delDt">この思い出を削除</button>
+    </div>`);
+  $("#closeDt").onclick = closeSheet;
+  $("#editDt").onclick = () => { closeSheet(); setTimeout(()=>openEditor(m), 260); };
+  $("#delDt").onclick = async () => {
+    if (!confirm("この思い出を削除しますか？")) return;
+    await Mem.del(id); memories = memories.filter(x=>x.id!==id); closeSheet(); render(); toast("削除しました");
+  };
+  $("#sheet").querySelectorAll(".detail-photos img").forEach(img => img.onclick = () => {
+    $("#viewerImg").src = img.src; $("#viewer").style.display = "flex";
+  });
+}
+function daysAgo(s){
+  const n = daysBetween(parse(s), new Date());
+  if (n===0) return "今日"; if (n<0) return `${-n}日後`; if (n<365) return `${n}日前`;
+  return `${Math.floor(n/365)}年前`;
+}
+$("#viewerClose").onclick = $("#viewer").onclick = () => $("#viewer").style.display = "none";
+$("#fab").onclick = () => openEditor(null);
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+
+/* ========== backup ========== */
+async function exportData(){
+  const data = { app:"omoide", version:1, exportedAt:new Date().toISOString(), settings, memories };
+  const blob = new Blob([JSON.stringify(data)], {type:"application/json"});
+  const name = `思い出バックアップ_${todayStr()}.json`;
+  const file = new File([blob], name, {type:"application/json"});
+  try {
+    if (navigator.canShare && navigator.canShare({files:[file]})) {
+      await navigator.share({files:[file], title:name});
+    } else {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+    }
+    settings.lastBackup = todayStr(); await KV.set("settings", settings); render(); toast("書き出しました");
+  } catch(err){ if (err.name!=="AbortError") alert("書き出しに失敗しました：" + err.message); }
+}
+$("#importInput").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (data.app!=="omoide" || !Array.isArray(data.memories)) throw new Error("このアプリのバックアップではないようです");
+    const ids = new Set(memories.map(m=>m.id));
+    const add = data.memories.filter(m=>!ids.has(m.id));
+    if (!confirm(`${data.memories.length}件の思い出が入っています（うち新しいもの${add.length}件）。\n読み込みますか？（今あるデータは消えません）`)) return;
+    for (const m of add) await Mem.put(m);
+    memories.push(...add);
+    if (!settings.start && data.settings) { settings = {...settings, ...data.settings}; await KV.set("settings", settings); }
+    render(); toast(`${add.length}件を読み込みました`);
+  } catch(err){ alert("読み込みに失敗しました：" + err.message); }
+};
+
+/* ========== icon (generated, no external files) ========== */
+function makeIcon(){
+  const c = document.createElement("canvas"); c.width = c.height = 180;
+  const g = c.getContext("2d");
+  const gr = g.createLinearGradient(0,0,180,180); gr.addColorStop(0,"#f6a5ad"); gr.addColorStop(1,"#e8737f");
+  g.fillStyle = gr; g.fillRect(0,0,180,180);
+  g.font = "100px -apple-system, sans-serif"; g.textAlign="center"; g.textBaseline="middle";
+  g.fillStyle="#fff"; g.fillText("♥", 90, 98);
+  $("#touchIcon").href = c.toDataURL("image/png");
+}
+
+/* ========== boot ========== */
+(async function(){
+  makeIcon();
+  try {
+    const s = await KV.get("settings"); if (s) settings = {...settings, ...s};
+    memories = await Mem.all();
+  } catch(err){ $("#view").innerHTML = `<div class="card">データを開けませんでした：${esc(err.message)}</div>`; return; }
+  if (navigator.storage?.persist) navigator.storage.persist().catch(()=>{});
+  render();
+})();
+</script>
+</body>
+</html>
