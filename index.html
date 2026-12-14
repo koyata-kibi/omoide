@@ -1015,7 +1015,11 @@ function openDetail(id){
       <button class="btn danger" id="delDt">この思い出を削除</button>
     </div>`);
   $("#closeDt").onclick = () => { stopPreview(); closeSheet(); };
-  $("#sheet").querySelectorAll("[data-pv]").forEach(b => b.onclick = () => { const i = Number(b.dataset.pv); togglePreview(b, m.songs[i].preview, $("#sbar"+i)); });
+  $("#sheet").querySelectorAll("[data-pv]").forEach(b => b.onclick = () => {
+    const i = Number(b.dataset.pv), sg = m.songs[i];
+    Object.defineProperty(sg, "_save", {value:() => Mem.put(m), configurable:true, enumerable:false});
+    togglePreview(b, sg.preview, $("#sbar"+i), sg);
+  });
   $("#editDt").onclick = () => { stopPreview(); closeSheet(); setTimeout(()=>openEditor(m), 260); };
   const dp = $("#dtPlace");
   if (dp && m.lat!=null) dp.onclick = () => { focusMemId = m.id; closeSheet(); setTab("map"); };
@@ -1139,9 +1143,32 @@ function fromItunes(r){
   return { kind:"itunes", id:String(r.trackId||r.collectionId), title:r.trackName||r.collectionName||"", artist:r.artistName||"",
     art:bigArt(r.artworkUrl100||r.artworkUrl60), preview:r.previewUrl||"", url:r.trackViewUrl||r.collectionViewUrl||"" };
 }
+const appleSearchUrl = (title, artist) => `https://music.apple.com/jp/search?term=${encodeURIComponent([title, artist].filter(Boolean).join(" "))}`;
+function fromDeezer(d){
+  return { kind:"itunes", src:"deezer", id:String(d.id), deezerId:d.id, title:d.title||"", artist:d.artist?.name||"",
+    art:d.album?.cover_xl || d.album?.cover_big || "", preview:d.preview||"", url:appleSearchUrl(d.title, d.artist?.name) };
+}
+/* 曲の検索：Apple（iTunes）→ つながらなければ Deezer（どちらもキー不要） */
 async function searchSongs(q){
-  const d = await itunesGet(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=JP&lang=ja_jp&media=music&entity=song&limit=25`);
-  return (d.results||[]).filter(r=>r.trackId).map(fromItunes);
+  let firstErr;
+  try {
+    const d = await itunesGet(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=JP&lang=ja_jp&media=music&entity=song&limit=25`);
+    return (d.results||[]).filter(r=>r.trackId).map(fromItunes);
+  } catch(e){ firstErr = e; }
+  try {
+    const d = await jsonp(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=25&output=jsonp`);
+    if (d.error) throw new Error(d.error.message || "Deezer error");
+    return (d.data||[]).map(fromDeezer);
+  } catch(e){
+    const err = new Error("曲の検索サービスにつながりませんでした");
+    err.detail = (firstErr?.detail || firstErr?.message || "") + " / deezer: " + e.message; throw err;
+  }
+}
+/* Deezerの試聴URLは時間がたつと切れるので、取り直す */
+async function refreshPreview(song){
+  if (!song.deezerId) return false;
+  try { const d = await jsonp(`https://api.deezer.com/track/${song.deezerId}?output=jsonp`); if (d.preview){ song.preview = d.preview; return true; } } catch(_){}
+  return false;
 }
 /* 共有リンクを読む */
 function parseMusicLink(text){
@@ -1176,13 +1203,18 @@ const audio = new Audio(); let audioBtn = null, audioBar = null;
 audio.addEventListener("timeupdate", () => { if (audioBar && audio.duration) audioBar.style.width = (audio.currentTime/audio.duration*100)+"%"; });
 audio.addEventListener("ended", stopPreview);
 function stopPreview(){ audio.pause(); if (audioBtn) audioBtn.textContent = audioBtn.dataset.label || "▶"; if (audioBar) audioBar.style.width = "0"; audioBtn = audioBar = null; }
-function togglePreview(btn, url, bar){
+function togglePreview(btn, url, bar, song){
   if (audioBtn === btn){ stopPreview(); return; }
   stopPreview();
   if (!url) return toast("この曲は試聴できません");
   btn.dataset.label = btn.dataset.label || btn.textContent;
   btn.textContent = "❚❚"; audioBtn = btn; audioBar = bar || null;
-  audio.src = url; audio.play().catch(() => { if (audioBtn === btn) stopPreview(); toast("再生できませんでした（通信を確認してね）"); });
+  audio.src = url;
+  audio.play().catch(async () => {
+    if (audioBtn === btn) stopPreview();
+    if (song && await refreshPreview(song)){ if (song._save) song._save(); toast("もう一度タップしてね"); }
+    else toast("再生できませんでした（通信を確認してね）");
+  });
 }
 function songThumb(s){ return s.art ? `<img class="art" src="${esc(s.art)}" alt="" loading="lazy">` : `<div class="art">${s.kind==="spotify"?"🟢":"🎵"}</div>`; }
 /* 思い出の画面に出すプレイヤー */
@@ -1225,7 +1257,7 @@ function openSongPicker(onAdd){
         const box = $("#spRes");
         box.innerHTML = results.length ? results.map((r,i)=>`<div class="song">${songThumb(r)}<div class="info"><div class="st">${esc(r.title)}</div><div class="sa">${esc(r.artist)}</div></div>
           ${r.preview?`<button class="play" data-p="${i}" aria-label="試聴">▶</button>`:""}<button class="add" data-a="${i}">つける</button></div>`).join("") : `<div class="muted">見つかりませんでした</div>`;
-        box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => togglePreview(b, results[Number(b.dataset.p)].preview));
+        box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => togglePreview(b, results[Number(b.dataset.p)].preview, null, results[Number(b.dataset.p)]));
         box.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { onAdd(results[Number(b.dataset.a)]); close(); });
       };
       $("#spGo").onclick = run;
