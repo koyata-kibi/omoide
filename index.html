@@ -7,18 +7,15 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="ふたりの思い出">
-<meta name="theme-color" content="#fff6f4">
+<meta name="theme-color" content="#fff6f4" id="themeColor">
 <meta name="robots" content="noindex, nofollow">
 <title>ふたりの思い出</title>
 <link rel="apple-touch-icon" id="touchIcon">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <style>
 :root{
   --bg:#fff6f4; --card:#ffffff; --ink:#3b2a2a; --sub:#8a7272; --line:#f0dcd8;
-  --accent:#e8737f; --accent-soft:#fde3e5; --shadow:0 2px 12px rgba(120,60,60,.08);
-}
-@media (prefers-color-scheme: dark){
-  :root{ --bg:#1d1617; --card:#2a2122; --ink:#f5e9e8; --sub:#b49c9c; --line:#3d3031;
-    --accent:#f08a95; --accent-soft:#4a2c30; --shadow:0 2px 12px rgba(0,0,0,.3); }
+  --accent:#e8737f; --accent-soft:#fde3e5; --shadow:0 2px 12px rgba(0,0,0,.07);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);
@@ -30,16 +27,18 @@ header{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 18px 8p
 header h1{font-size:20px;margin:0;font-weight:700}
 main{padding:4px 16px 24px;max-width:640px;margin:0 auto}
 .card{background:var(--card);border-radius:18px;padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
+.card>b:first-child{display:block}
 .muted{color:var(--sub);font-size:13px}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .btn{background:var(--accent);color:#fff;border-radius:12px;padding:12px 16px;font-weight:600;width:100%}
 .btn.ghost{background:var(--accent-soft);color:var(--accent)}
+.btn.small{width:auto;padding:8px 12px;font-size:14px}
 .btn.danger{background:transparent;color:#d05050;border:1px solid #e9b8b8}
 .row{display:flex;gap:10px}
-.row>*{flex:1}
+.row>*{flex:1;min-width:0}
 input,textarea,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);
   border-radius:12px;padding:11px 12px;width:100%;font-size:16px}
-textarea{min-height:120px;resize:vertical}
+textarea{min-height:110px;resize:vertical}
 label{display:block;font-size:13px;color:var(--sub);margin:12px 0 4px}
 
 /* home */
@@ -48,8 +47,9 @@ label{display:block;font-size:13px;color:var(--sub);margin:12px 0 4px}
 .hero .days{font-size:56px;font-weight:800;color:var(--accent);line-height:1.1;margin:6px 0}
 .hero .days small{font-size:20px;font-weight:600}
 .hero .since{font-size:13px;color:var(--sub)}
-.ann{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
-.ann:first-of-type{border-top:0}
+.ann{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.ann.first,.ann:first-of-type{border-top:0}
+.ann .left{min-width:0}
 .ann .left .t{font-weight:600}
 .ann .cd{color:var(--accent);font-weight:700;white-space:nowrap}
 .ann .cd.today{background:var(--accent);color:#fff;border-radius:999px;padding:2px 10px}
@@ -71,23 +71,69 @@ label{display:block;font-size:13px;color:var(--sub);margin:12px 0 4px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;border-radius:14px;overflow:hidden}
 .grid img{width:100%;aspect-ratio:1;object-fit:cover;display:block;cursor:pointer}
 
+/* health */
+.levels{display:flex;justify-content:space-between;gap:4px;margin-top:8px}
+.levels button{flex:1;display:flex;flex-direction:column;align-items:center;padding:8px 0;border-radius:12px;
+  border:1px solid transparent;font-size:11px;color:var(--sub)}
+.levels button .e{font-size:30px;line-height:1.2}
+.levels button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chips button{border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:14px}
+.chips button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.seg{display:flex;background:var(--bg);border-radius:10px;padding:3px;gap:3px}
+.seg button{flex:1;padding:6px 0;border-radius:8px;font-size:13px;color:var(--sub)}
+.seg button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:var(--shadow)}
+#chart{width:100%;display:block;margin-top:10px}
+.hrow{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+.hrow:first-of-type{border-top:0}
+.hrow .e{font-size:28px;line-height:1}
+.dose{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.dose:first-of-type{border-top:0}
+.dose .tm{font-weight:700;font-variant-numeric:tabular-nums;width:52px}
+.dose .nm{flex:1;min-width:0}
+.dose .ck{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);font-size:18px;color:#fff;flex:0 0 34px}
+.dose.done .ck{background:var(--accent);border-color:var(--accent)}
+.dose.late .tm{color:#d05050}
+.times{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center}
+.times span{background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:4px 6px 4px 12px;font-weight:600;font-size:14px}
+.times span button{color:var(--accent);padding:0 4px}
+
+/* map */
+#bigmap{height:calc(100vh - 200px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:320px;border-radius:18px;overflow:hidden;box-shadow:var(--shadow)}
+#pickmap{height:55vh;border-radius:14px;overflow:hidden;margin-top:10px}
+.pin{width:30px;height:30px;border-radius:50% 50% 50% 0;background:var(--accent);transform:rotate(-45deg);
+  border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
+.pin span{transform:rotate(45deg);font-size:13px;color:#fff}
+.leaflet-popup-content{font-family:inherit;margin:10px 12px}
+.leaflet-popup-content .pt{font-weight:700;font-size:14px}
+.leaflet-popup-content img{width:150px;height:100px;object-fit:cover;border-radius:8px;display:block;margin-top:6px}
+.leaflet-popup-content button{color:var(--accent);font-weight:600;margin-top:4px;padding:0}
+.results button{display:block;width:100%;text-align:left;padding:9px 4px;border-top:1px solid var(--line);font-size:14px}
+.results button:first-child{border-top:0}
+
+/* theme */
+.swatches{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}
+.swatches button{width:44px;height:44px;border-radius:50%;border:3px solid var(--card);box-shadow:0 0 0 1px var(--line)}
+.swatches button.on{box-shadow:0 0 0 3px var(--ink)}
+
 /* nav */
-nav{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--line);
-  display:flex;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
-nav button{flex:1;display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--sub);padding:4px 0}
-nav button .i{font-size:22px;line-height:1.2}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--card);border-top:1px solid var(--line);
+  display:flex;padding:6px 2px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;display:flex;flex-direction:column;align-items:center;font-size:10px;color:var(--sub);padding:4px 0;min-width:0}
+nav button .i{font-size:21px;line-height:1.2}
 nav button.on{color:var(--accent);font-weight:600}
-.fab{position:fixed;right:18px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:11;width:58px;height:58px;border-radius:50%;
-  background:var(--accent);color:#fff;font-size:30px;box-shadow:0 6px 18px rgba(232,115,127,.45)}
+.fab{position:fixed;right:18px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:1001;width:58px;height:58px;border-radius:50%;
+  background:var(--accent);color:#fff;font-size:30px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
 
 /* sheet */
-.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:20;display:none}
-.sheet{position:fixed;left:0;right:0;bottom:0;top:env(safe-area-inset-top);z-index:21;background:var(--bg);
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:2000;display:none}
+.sheet{position:fixed;left:0;right:0;bottom:0;top:env(safe-area-inset-top);z-index:2001;background:var(--bg);
   border-radius:18px 18px 0 0;overflow-y:auto;transform:translateY(100%);transition:transform .25s ease;
   padding:0 16px calc(24px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
 .sheet.open{transform:none}
+.sheet.top{z-index:2003}
 .sheet-head{position:sticky;top:0;background:var(--bg);display:flex;justify-content:space-between;align-items:center;
-  padding:14px 0 10px;z-index:2}
+  padding:14px 0 10px;z-index:500}
 .sheet-head b{font-size:17px}
 .sheet-head button{color:var(--accent);font-weight:600;padding:4px 2px}
 .photos-edit{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
@@ -101,16 +147,19 @@ nav button.on{color:var(--accent);font-weight:600}
 .detail h2{margin:4px 0 2px;font-size:22px}
 .detail .note{white-space:pre-wrap;margin-top:12px}
 .chip{display:inline-block;background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:2px 10px;font-size:12px;margin:6px 6px 0 0}
-.viewer{position:fixed;inset:0;background:#000;z-index:40;display:none;align-items:center;justify-content:center}
+.viewer{position:fixed;inset:0;background:#000;z-index:3000;display:none;align-items:center;justify-content:center}
 .viewer img{max-width:100%;max-height:100%}
 .viewer button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;color:#fff;font-size:28px}
 .toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);
-  background:#000c;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:50;display:none}
+  background:#000c;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:3001;display:none;white-space:nowrap}
 .hint{background:var(--accent-soft);color:var(--ink);border-radius:14px;padding:12px 14px;font-size:13px;margin-bottom:14px}
 .hidden{display:none!important}
 .mood{display:flex;gap:6px;flex-wrap:wrap}
 .mood button{font-size:24px;padding:4px 8px;border-radius:10px;border:1px solid transparent}
 .mood button.on{background:var(--accent-soft);border-color:var(--accent)}
+.placebox{display:flex;gap:8px}
+.placebox input{flex:1}
+.placebox button{flex:0 0 auto;background:var(--accent-soft);color:var(--accent);border-radius:12px;padding:0 12px;font-weight:600;font-size:14px}
 </style>
 </head>
 <body>
@@ -123,20 +172,24 @@ nav button.on{color:var(--accent);font-weight:600}
   <button data-tab="home" class="on"><span class="i">🏠</span>ホーム</button>
   <button data-tab="list"><span class="i">📖</span>思い出</button>
   <button data-tab="photos"><span class="i">🖼️</span>写真</button>
+  <button data-tab="map"><span class="i">🗺️</span>地図</button>
+  <button data-tab="health"><span class="i">🩺</span>体調</button>
   <button data-tab="settings"><span class="i">⚙️</span>設定</button>
 </nav>
 
 <div class="sheet-bg" id="sheetBg"></div>
 <div class="sheet" id="sheet"></div>
+<div class="sheet top" id="sheet2"></div>
 <div class="viewer" id="viewer"><img id="viewerImg" alt=""><button id="viewerClose">✕</button></div>
 <div class="toast" id="toast"></div>
 <input type="file" id="fileInput" accept="image/*" multiple class="hidden">
 <input type="file" id="importInput" accept="application/json,.json" class="hidden">
 
+<script src="vendor/leaflet/leaflet.js"></script>
 <script>
 "use strict";
 /* ========== storage (IndexedDB, all on this device) ========== */
-const DB_NAME = "omoide", DB_VER = 1;
+const DB_NAME = "omoide", DB_VER = 2;
 let dbp = null;
 function db(){
   if (!dbp) dbp = new Promise((res, rej) => {
@@ -145,6 +198,7 @@ function db(){
       const d = r.result;
       if (!d.objectStoreNames.contains("memories")) d.createObjectStore("memories", {keyPath:"id"});
       if (!d.objectStoreNames.contains("kv")) d.createObjectStore("kv");
+      if (!d.objectStoreNames.contains("health")) d.createObjectStore("health", {keyPath:"date"});
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -164,35 +218,45 @@ async function tx(store, mode, fn){
   });
 }
 const reqP = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-const Mem = {
-  all: () => tx("memories","readonly", s => reqP(s.getAll())),
-  put: m => tx("memories","readwrite", s => { s.put(m); }),
-  del: id => tx("memories","readwrite", s => { s.delete(id); }),
-  clear: () => tx("memories","readwrite", s => { s.clear(); }),
-};
+const store = name => ({
+  all: () => tx(name,"readonly", s => reqP(s.getAll())),
+  put: v => tx(name,"readwrite", s => { s.put(v); }),
+  del: k => tx(name,"readwrite", s => { s.delete(k); }),
+  clear: () => tx(name,"readwrite", s => { s.clear(); }),
+});
+const Mem = store("memories");
+const Health = store("health");
 const KV = {
   get: k => tx("kv","readonly", s => reqP(s.get(k))),
   set: (k,v) => tx("kv","readwrite", s => { s.put(v,k); }),
 };
 
 /* ========== state ========== */
+const DEFAULT_SETTINGS = { me:"", her:"", start:"", herBirthday:"", myBirthday:"", custom:[], lastBackup:"",
+  color:"pink", mode:"auto", meds:[] };
 let memories = [];
-let settings = { me:"", her:"", start:"", herBirthday:"", myBirthday:"", custom:[] , lastBackup:""};
+let health = [];          // [{date, level, symptoms[], temp, note}]
+let medlog = {};          // { "2026-12-14": { "<medId>@08:00": timestamp } }
+let settings = {...DEFAULT_SETTINGS};
 let tab = "home";
 let query = "";
+let chartRange = 30;
+let focusMemId = null;
 
 /* ========== helpers ========== */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
-function todayStr(){ const d=new Date(); return ymd(d); }
+function todayStr(){ return ymd(new Date()); }
 function ymd(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function parse(s){ const [y,m,d]=s.split("-").map(Number); return new Date(y,m-1,d); }
 function daysBetween(a,b){ return Math.round((parse(ymd(b)) - parse(ymd(a))) / 86400000); }
 const WD = ["日","月","火","水","木","金","土"];
 function jp(s){ if(!s) return ""; const d=parse(s); return `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日(${WD[d.getDay()]})`; }
+function jpShort(s){ const d=parse(s); return `${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]})`; }
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.style.display="block"; clearTimeout(toast._t); toast._t=setTimeout(()=>t.style.display="none",2200); }
 const MOODS = ["😊","🥰","😂","🎉","🍽️","✈️","🌸","🌙","😢","💤"];
+const herName = () => settings.her || "彼女";
 
 /* image compress -> JPEG dataURL (keeps the storage small) */
 function compress(file, max=1600, q=0.82){
@@ -213,6 +277,34 @@ function compress(file, max=1600, q=0.82){
   });
 }
 
+/* ========== theme ========== */
+const THEMES = {
+  pink:    {name:"ピンク",   l:["#e8737f","#fde3e5","#fff6f4"], d:["#f08a95","#4a2c30","#1d1617","#2a2122"]},
+  coral:   {name:"コーラル", l:["#ee7b5a","#fde5dc","#fff7f3"], d:["#f59478","#4a2e24","#1d1714","#2a211d"]},
+  orange:  {name:"オレンジ", l:["#e88a3c","#fde9d6","#fff8f1"], d:["#f2a15e","#4a3220","#1c1713","#28211b"]},
+  green:   {name:"グリーン", l:["#3fa37a","#dcf2e8","#f3faf6"], d:["#5cc097","#1f3a2f","#131a17","#1c2521"]},
+  blue:    {name:"ブルー",   l:["#4a8fd8","#e1eefb","#f4f8fd"], d:["#6aa8ec","#22344a","#141a21","#1e2630"]},
+  lavender:{name:"ラベンダー",l:["#8b72d6","#ece6fb","#f8f6fd"], d:["#a68ff0","#332a4d","#17151d","#221f2b"]},
+  mono:    {name:"モノトーン",l:["#444444","#e8e8e8","#f7f7f7"], d:["#dddddd","#3a3a3a","#151515","#222222"]},
+};
+const darkMQ = matchMedia("(prefers-color-scheme: dark)");
+function isDark(){ return settings.mode==="dark" || (settings.mode==="auto" && darkMQ.matches); }
+function applyTheme(){
+  const t = THEMES[settings.color] || THEMES.pink, r = document.documentElement.style;
+  if (isDark()){
+    const [a,s,bg,card] = t.d;
+    Object.entries({"--accent":a,"--accent-soft":s,"--bg":bg,"--card":card,"--ink":"#f3eeee","--sub":"#b0a3a3","--line":"#3a3333","--shadow":"0 2px 12px rgba(0,0,0,.3)"}).forEach(([k,v])=>r.setProperty(k,v));
+    $("#themeColor").content = bg;
+  } else {
+    const [a,s,bg] = t.l;
+    Object.entries({"--accent":a,"--accent-soft":s,"--bg":bg,"--card":"#ffffff","--ink":"#352c2c","--sub":"#857777","--line":s,"--shadow":"0 2px 12px rgba(0,0,0,.07)"}).forEach(([k,v])=>r.setProperty(k,v));
+    $("#themeColor").content = bg;
+  }
+  document.documentElement.style.colorScheme = isDark() ? "dark" : "light";
+  makeIcon();
+}
+darkMQ.addEventListener?.("change", () => { applyTheme(); if (tab==="health") drawChart(); });
+
 /* ========== anniversaries ========== */
 function nextYearly(dateStr, from){
   const d = parse(dateStr);
@@ -225,22 +317,19 @@ function upcoming(){
   if (settings.start){
     const s = parse(settings.start);
     const passed = daysBetween(s, now);
-    // 100日ごとの節目
     const next100 = Math.max(100, Math.ceil((passed||1)/100)*100);
-    const d100 = new Date(s); d100.setDate(d100.getDate()+next100);
+    const d100 = new Date(s); d100.setDate(d100.getDate()+next100-1);
     list.push({t:`付き合って${next100}日`, date:d100});
-    // 毎年の記念日
     const ny = nextYearly(settings.start, now);
     const years = ny.getFullYear() - s.getFullYear();
     if (years > 0) list.push({t:`${years}周年記念日`, date:ny});
-    // 毎月の記念日（月記念）
     const md = s.getDate();
     let m = new Date(now.getFullYear(), now.getMonth(), md);
     if (m < parse(ymd(now))) m = new Date(now.getFullYear(), now.getMonth()+1, md);
     const months = (m.getFullYear()-s.getFullYear())*12 + m.getMonth()-s.getMonth();
     if (months > 0 && months % 12 !== 0) list.push({t:`${months}ヶ月記念日`, date:m});
   }
-  if (settings.herBirthday) list.push({t:`${settings.her||"彼女"}の誕生日 🎂`, date:nextYearly(settings.herBirthday, now)});
+  if (settings.herBirthday) list.push({t:`${herName()}の誕生日 🎂`, date:nextYearly(settings.herBirthday, now)});
   if (settings.myBirthday) list.push({t:`${settings.me||"自分"}の誕生日 🎂`, date:nextYearly(settings.myBirthday, now)});
   for (const c of settings.custom||[]){
     if (!c.date) continue;
@@ -251,7 +340,74 @@ function upcoming(){
   return list.map(x => ({...x, in: daysBetween(now, x.date)})).sort((a,b)=>a.in-b.in);
 }
 
+/* ========== health ========== */
+const LEVELS = [
+  {v:1, e:"😣", t:"とても悪い"},
+  {v:2, e:"🤒", t:"悪い"},
+  {v:3, e:"😐", t:"ふつう"},
+  {v:4, e:"🙂", t:"良い"},
+  {v:5, e:"😆", t:"とても良い"},
+];
+const lv = v => LEVELS.find(x=>x.v===v) || LEVELS[2];
+const SYMPTOMS = ["頭痛","腹痛","生理","熱っぽい","寒気","咳・喉","鼻水","だるい","眠い","気持ち悪い","肌荒れ","ストレス"];
+
+/* ========== meds ========== */
+function todaysDoses(){
+  const out = [];
+  for (const m of settings.meds||[]) for (const t of m.times||[]) out.push({med:m, time:t, key:`${m.id}@${t}`});
+  return out.sort((a,b)=>a.time.localeCompare(b.time));
+}
+function nowHM(){ const d=new Date(); return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"); }
+async function toggleDose(key){
+  const t = todayStr();
+  medlog[t] = medlog[t] || {};
+  if (medlog[t][key]) delete medlog[t][key]; else medlog[t][key] = Date.now();
+  await KV.set("medlog", medlog);
+}
+function doseRows(){
+  const t = todayStr(), log = medlog[t] || {}, now = nowHM();
+  return todaysDoses().map(d => {
+    const done = !!log[d.key], late = !done && d.time <= now;
+    const at = done ? new Date(log[d.key]) : null;
+    return `<div class="dose ${done?"done":""} ${late?"late":""}">
+      <div class="tm">${esc(d.time)}</div>
+      <div class="nm"><div style="font-weight:600">💊 ${esc(d.med.name)}</div>
+        <div class="muted">${done?`${at.getHours()}:${String(at.getMinutes()).padStart(2,"0")} に飲んだ`:late?"まだ飲んでいません":"これから"}</div></div>
+      <button class="ck" data-dose="${esc(d.key)}" aria-label="飲んだ">${done?"✓":""}</button></div>`;
+  }).join("");
+}
+function icsEscape(s){ return String(s).replace(/[\\;,]/g, m=>"\\"+m).replace(/\n/g,"\\n"); }
+function buildICS(){
+  const now = new Date(), stamp = now.toISOString().replace(/[-:]/g,"").replace(/\.\d+Z$/,"Z");
+  const day = ymd(now).replace(/-/g,"");
+  const L = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//omoide//meds//JA","CALSCALE:GREGORIAN","METHOD:PUBLISH","X-WR-CALNAME:お薬の時間"];
+  for (const d of todaysDoses()){
+    const hm = d.time.replace(":","");
+    L.push("BEGIN:VEVENT",
+      `UID:omoide-${d.med.id}-${hm}@omoide.local`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART:${day}T${hm}00`,
+      "DURATION:PT5M",
+      "RRULE:FREQ=DAILY",
+      `SUMMARY:${icsEscape("💊 "+d.med.name+" の時間")}`,
+      `DESCRIPTION:${icsEscape(herName()+"のお薬の時間です"+(d.med.note?"\n"+d.med.note:""))}`,
+      "BEGIN:VALARM","ACTION:DISPLAY",`DESCRIPTION:${icsEscape("💊 "+d.med.name+" の時間")}`,"TRIGGER:PT0M","END:VALARM",
+      "END:VEVENT");
+  }
+  L.push("END:VCALENDAR");
+  return L.join("\r\n") + "\r\n";
+}
+async function exportICS(){
+  if (!todaysDoses().length) return toast("先にお薬と時間を登録してね");
+  const name = "お薬の時間.ics";
+  const blob = new Blob([buildICS()], {type:"text/calendar"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 10000);
+}
+
 /* ========== render ========== */
+let bigMap = null;
 function setTab(t){
   tab = t;
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab===t));
@@ -260,11 +416,15 @@ function setTab(t){
 }
 function render(){
   const v = $("#view");
-  $("#fab").classList.toggle("hidden", tab==="settings");
+  if (bigMap){ bigMap.remove(); bigMap = null; }
+  $("#fab").classList.toggle("hidden", tab==="settings" || tab==="health");
   $("#headSub").textContent = "";
+  $("#headTitle").textContent = {home:"ふたりの思い出", list:"思い出", photos:"写真", map:"思い出マップ", health:`${herName()}の体調`, settings:"設定"}[tab];
   if (tab==="home") v.innerHTML = renderHome();
   else if (tab==="list") v.innerHTML = renderList();
   else if (tab==="photos") v.innerHTML = renderPhotos();
+  else if (tab==="map") v.innerHTML = renderMap();
+  else if (tab==="health") v.innerHTML = renderHealth();
   else v.innerHTML = renderSettings();
   bindView();
 }
@@ -284,16 +444,28 @@ function renderHome(){
       <div class="days">${n.toLocaleString()}<small> 日目</small></div>
       <div class="since">${jp(settings.start)} から</div></div>`;
   }
+  // 今日のお薬
+  if (todaysDoses().length){
+    h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>💊 今日のお薬</b>
+      <button class="muted" data-go="health">管理 ›</button></div>${doseRows()}</div>`;
+  }
+  // 今日の体調
+  const th = health.find(x=>x.date===todayStr());
+  h += `<div class="card" data-go="health" style="cursor:pointer"><div style="display:flex;justify-content:space-between;align-items:center">
+    <b>🩺 ${esc(herName())}の今日の体調</b><span class="muted">›</span></div>
+    ${th ? `<div style="display:flex;gap:12px;align-items:center;margin-top:8px"><span style="font-size:34px">${lv(th.level).e}</span>
+      <div><div style="font-weight:600">${lv(th.level).t}${th.temp?` ・ ${esc(th.temp)}℃`:""}</div>
+      <div class="muted">${esc((th.symptoms||[]).join("・"))}</div></div></div>`
+      : `<div class="muted" style="margin-top:6px">まだ記録していません。タップして記録</div>`}</div>`;
   const up = upcoming().slice(0,5);
   if (up.length){
     h += `<div class="card"><b>次の記念日</b>`;
-    for (const a of up){
-      h += `<div class="ann"><div class="left"><div class="t">${esc(a.t)}</div><div class="muted">${jp(ymd(a.date))}</div></div>
+    up.forEach((a,i) => {
+      h += `<div class="ann ${i===0?"first":""}"><div class="left"><div class="t">${esc(a.t)}</div><div class="muted">${jp(ymd(a.date))}</div></div>
         <div class="cd ${a.in===0?"today":""}">${a.in===0?"今日！":"あと"+a.in+"日"}</div></div>`;
-    }
+    });
     h += `</div>`;
   }
-  // 「去年の今日」など
   const md = todayStr().slice(5);
   const ty = new Date().getFullYear();
   const otd = memories.filter(m => m.date.slice(5)===md && Number(m.date.slice(0,4))<ty);
@@ -306,7 +478,6 @@ function renderHome(){
     }
     h += `</div>`;
   }
-  // 最近の思い出
   const recent = sorted().slice(0,3);
   h += `<div class="card"><div style="display:flex;justify-content:space-between"><b>最近の思い出</b><span class="muted">${memories.length}件</span></div>`;
   if (!recent.length) h += `<p class="muted">右下の ＋ から最初の思い出を残そう</p>`;
@@ -329,12 +500,17 @@ function memRow(m){
     <div class="title">${m.mood&&m.photos?.[0]?m.mood+" ":""}${esc(m.title||"無題")}</div>
     <div class="snip">${esc(m.note||"")}</div></div></div>`;
 }
+
+/* 検索欄は作り直さず、結果部分だけ更新する（日本語入力の変換中に欄が消えないように） */
 function renderList(){
-  let h = `<input class="search" type="search" placeholder="🔍 タイトル・メモ・場所で検索" value="${esc(query)}" id="q">`;
+  return `<input class="search" type="search" placeholder="🔍 タイトル・メモ・場所で検索" value="${esc(query)}" id="q" enterkeyhint="search">
+    <div id="listBody">${listBody()}</div>`;
+}
+function listBody(){
   const q = query.trim().toLowerCase();
   const list = sorted().filter(m => !q || [m.title,m.note,m.place].join(" ").toLowerCase().includes(q));
-  if (!list.length) return h + `<div class="empty"><div class="big">📖</div>${q?"見つかりませんでした":"まだ思い出がありません<br>右下の ＋ から追加しよう"}</div>`;
-  let cur = "";
+  if (!list.length) return `<div class="empty"><div class="big">📖</div>${q?"見つかりませんでした":"まだ思い出がありません<br>右下の ＋ から追加しよう"}</div>`;
+  let h = q ? `<div class="muted" style="margin:0 4px 4px">${list.length}件見つかりました</div>` : "", cur = "";
   for (const m of list){
     const ym = m.date.slice(0,7);
     if (ym !== cur){ if(cur) h += `</div>`; cur = ym; const [y,mo]=ym.split("-"); h += `<div class="month">${y}年${Number(mo)}月</div><div class="card">`; }
@@ -345,10 +521,56 @@ function renderList(){
 }
 function renderPhotos(){
   const ps = [];
-  for (const m of sorted()) (m.photos||[]).forEach((p,i)=>ps.push({p, id:m.id}));
+  for (const m of sorted()) (m.photos||[]).forEach(p=>ps.push({p, id:m.id}));
   if (!ps.length) return `<div class="empty"><div class="big">🖼️</div>写真つきの思い出を追加するとここに並びます</div>`;
   $("#headSub").textContent = ps.length + "枚";
   return `<div class="grid">${ps.map(x=>`<img src="${x.p}" data-open="${x.id}" loading="lazy" alt="">`).join("")}</div>`;
+}
+function renderMap(){
+  const n = memories.filter(m=>m.lat!=null).length;
+  $("#headSub").textContent = n + "か所";
+  return `${n?"":`<div class="hint">思い出を追加・編集するときに「📍地図」から場所を選ぶと、ここにピンが立ちます。</div>`}<div id="bigmap"></div>`;
+}
+function renderHealth(){
+  const t = todayStr();
+  const sorted = [...health].sort((a,b)=>b.date.localeCompare(a.date));
+  const th = health.find(x=>x.date===t);
+  let h = `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>今日の体調</b>
+      <button class="btn small ${th?"ghost":""}" data-hedit="${t}">${th?"編集":"＋ 記録する"}</button></div>
+    ${th?`<div style="display:flex;gap:12px;align-items:center;margin-top:8px"><span style="font-size:40px">${lv(th.level).e}</span>
+      <div><div style="font-weight:600">${lv(th.level).t}${th.temp?` ・ ${esc(th.temp)}℃`:""}</div>
+      <div class="muted">${esc((th.symptoms||[]).join("・"))}</div></div></div>`:`<div class="muted" style="margin-top:4px">${esc(herName())}の今日の様子を残しておこう</div>`}</div>`;
+  h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b>体調グラフ</b>
+    <div class="seg" style="width:180px">${[7,30,90].map(r=>`<button data-range="${r}" class="${chartRange===r?"on":""}">${r}日</button>`).join("")}</div></div>
+    <svg id="chart" height="220" role="img" aria-label="体調グラフ"></svg>
+    <div class="muted" id="chartNote"></div></div>`;
+  // お薬
+  h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>💊 お薬</b>
+    <button class="btn small ghost" id="addMed">＋ 追加</button></div>`;
+  if ((settings.meds||[]).length){
+    h += `<div class="muted" style="margin:8px 0 2px">今日の服用（タップで「飲んだ」に）</div>${doseRows()}
+      <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px">`;
+    for (const m of settings.meds){
+      h += `<div class="ann" style="border:0;padding:6px 0"><div class="left"><div class="t">${esc(m.name)}</div>
+        <div class="muted">毎日 ${m.times.map(esc).join(" / ")}${m.note?" ・ "+esc(m.note):""}</div></div>
+        <button class="muted" data-medit="${m.id}">編集</button></div>`;
+    }
+    h += `</div><div style="height:10px"></div><button class="btn" id="icsBtn">🔔 iPhoneのカレンダーに通知を登録</button>
+      <p class="muted" style="margin:8px 0 0">お薬の時間ごとに毎日くり返す予定（通知つき）をカレンダーに追加します。お薬や時間を変えたら、カレンダーの古い「お薬の時間」を消してから、もう一度登録してください。</p>`;
+  } else {
+    h += `<p class="muted">お薬の名前と飲む時間（複数OK）を登録すると、ホームに「今日のお薬」が出て、iPhoneのカレンダー通知も設定できます。</p>`;
+  }
+  h += `</div>`;
+  // 履歴
+  h += `<div class="card"><b>記録</b>`;
+  if (!sorted.length) h += `<p class="muted">まだ記録がありません</p>`;
+  for (const r of sorted.slice(0,60)){
+    h += `<div class="hrow" data-hedit="${r.date}"><span class="e">${lv(r.level).e}</span><div style="min-width:0;flex:1">
+      <div><b>${jpShort(r.date)}</b> <span class="muted">${lv(r.level).t}${r.temp?` ・ ${esc(r.temp)}℃`:""}</span></div>
+      ${(r.symptoms||[]).length?`<div class="muted">${esc(r.symptoms.join("・"))}</div>`:""}
+      ${r.note?`<div style="font-size:14px;white-space:pre-wrap">${esc(r.note)}</div>`:""}</div></div>`;
+  }
+  return h + `</div>`;
 }
 function renderSettings(){
   const s = settings;
@@ -359,6 +581,11 @@ function renderSettings(){
     <div class="row"><div><label>彼女の誕生日</label><input type="date" id="s_hb" value="${esc(s.herBirthday)}"></div>
     <div><label>自分の誕生日</label><input type="date" id="s_mb" value="${esc(s.myBirthday)}"></div></div>
     <div style="height:14px"></div><button class="btn" id="saveSettings">保存</button></div>`;
+  h += `<div class="card"><b>🎨 テーマカラー</b>
+    <div class="swatches">${Object.entries(THEMES).map(([k,t])=>`<button data-color="${k}" class="${s.color===k?"on":""}" style="background:${isDark()?t.d[0]:t.l[0]}" aria-label="${t.name}"></button>`).join("")}</div>
+    <div class="muted" style="margin-top:8px">いまの色：${THEMES[s.color]?.name||"ピンク"}</div>
+    <label>明るさ</label>
+    <div class="seg">${[["auto","自動"],["light","ライト"],["dark","ダーク"]].map(([k,t])=>`<button data-mode="${k}" class="${s.mode===k?"on":""}">${t}</button>`).join("")}</div></div>`;
   h += `<div class="card"><b>その他の記念日</b><div class="muted">初デートの日、初めて旅行した日など</div>`;
   (s.custom||[]).forEach((c,i)=>{
     h += `<div class="ann"><div class="left"><div class="t">${esc(c.name)}</div><div class="muted">${jp(c.date)}${c.yearly?" ・ 毎年":""}</div></div>
@@ -376,19 +603,161 @@ function renderSettings(){
   return h;
 }
 
+/* ========== chart ========== */
+function drawChart(){
+  const svg = $("#chart"); if (!svg) return;
+  const W = svg.clientWidth || 340, H = 220, padL = 34, padR = 12, padT = 16, padB = 28;
+  const end = parse(todayStr()), start = new Date(end); start.setDate(start.getDate() - (chartRange-1));
+  const pts = health.filter(r => { const d=parse(r.date); return d>=start && d<=end; })
+    .sort((a,b)=>a.date.localeCompare(b.date));
+  const x = d => padL + (daysBetween(start, parse(d)) / Math.max(1,chartRange-1)) * (W-padL-padR);
+  const y = v => padT + (5 - v) / 4 * (H-padT-padB);
+  const cs = getComputedStyle(document.documentElement);
+  const acc = cs.getPropertyValue("--accent").trim(), line = cs.getPropertyValue("--line").trim(), sub = cs.getPropertyValue("--sub").trim();
+  let g = "";
+  for (const L of LEVELS){
+    g += `<line x1="${padL}" x2="${W-padR}" y1="${y(L.v)}" y2="${y(L.v)}" stroke="${line}" stroke-width="1"/>`;
+    g += `<text x="${padL-8}" y="${y(L.v)}" font-size="15" text-anchor="end" dominant-baseline="central">${L.e}</text>`;
+  }
+  // 日付ラベル
+  const ticks = chartRange===7 ? 7 : 4;
+  for (let i=0;i<ticks;i++){
+    const d = new Date(start); d.setDate(d.getDate() + Math.round(i*(chartRange-1)/(ticks-1)));
+    g += `<text x="${x(ymd(d))}" y="${H-8}" font-size="11" fill="${sub}" text-anchor="${i===0?"start":i===ticks-1?"end":"middle"}">${d.getMonth()+1}/${d.getDate()}</text>`;
+  }
+  if (pts.length > 1){
+    // 記録が3日以上あいたら線を切る
+    let path = "";
+    pts.forEach((p,i) => {
+      const gap = i>0 && daysBetween(parse(pts[i-1].date), parse(p.date)) > 3;
+      path += `${i===0||gap?"M":"L"}${x(p.date).toFixed(1)},${y(p.level).toFixed(1)} `;
+    });
+    g += `<path d="${path}" fill="none" stroke="${acc}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+  }
+  const big = chartRange <= 30;
+  for (const p of pts){
+    if (big) g += `<text x="${x(p.date)}" y="${y(p.level)}" font-size="${chartRange===7?22:16}" text-anchor="middle" dominant-baseline="central">${lv(p.level).e}</text>`;
+    else g += `<circle cx="${x(p.date)}" cy="${y(p.level)}" r="3.5" fill="${acc}"/>`;
+  }
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = g;
+  const note = $("#chartNote");
+  if (pts.length){
+    const avg = pts.reduce((s,p)=>s+p.level,0)/pts.length;
+    const bad = pts.filter(p=>p.level<=2).length;
+    const sym = {}; pts.forEach(p=>(p.symptoms||[]).forEach(s=>sym[s]=(sym[s]||0)+1));
+    const top = Object.entries(sym).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>`${k}(${v})`).join("、");
+    note.textContent = `記録${pts.length}日 ・ 平均 ${lv(Math.round(avg)).e} ${avg.toFixed(1)} ・ 体調が悪い日 ${bad}日${top?" ・ 多い症状："+top:""}`;
+  } else note.textContent = "この期間の記録はまだありません";
+}
+
+/* ========== map ========== */
+const TILE = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const pinIcon = (txt="♥") => L.divIcon({className:"", html:`<div class="pin"><span>${esc(txt)}</span></div>`, iconSize:[30,30], iconAnchor:[15,30], popupAnchor:[0,-28]});
+function initBigMap(){
+  if (typeof L === "undefined") { $("#bigmap").innerHTML = `<div class="empty">地図を読み込めませんでした</div>`; return; }
+  bigMap = L.map("bigmap", {zoomControl:true}).setView([35.68, 139.76], 5);
+  L.tileLayer(TILE, {maxZoom:19, attribution:TILE_ATTR}).addTo(bigMap);
+  const located = memories.filter(m=>m.lat!=null);
+  const markers = [];
+  for (const m of located){
+    const mk = L.marker([m.lat, m.lng], {icon:pinIcon(m.mood||"♥")}).addTo(bigMap);
+    mk.bindPopup(`<div class="pt">${esc(m.title||"無題")}</div><div class="muted">${jp(m.date)}${m.place?" ・ "+esc(m.place):""}</div>
+      ${m.photos?.[0]?`<img src="${m.photos[0]}" alt="">`:""}<button data-popopen="${m.id}">開く ›</button>`);
+    mk._memId = m.id;
+    markers.push(mk);
+  }
+  bigMap.on("popupopen", e => {
+    const b = e.popup.getElement().querySelector("[data-popopen]");
+    if (b) b.onclick = () => openDetail(b.dataset.popopen);
+  });
+  if (markers.length){
+    const f = focusMemId && markers.find(k=>k._memId===focusMemId);
+    if (f){ bigMap.setView(f.getLatLng(), 15); setTimeout(()=>f.openPopup(), 300); }
+    else if (markers.length===1) bigMap.setView(markers[0].getLatLng(), 13);
+    else bigMap.fitBounds(L.featureGroup(markers).getBounds().pad(0.2));
+  }
+  focusMemId = null;
+  setTimeout(()=>bigMap && bigMap.invalidateSize(), 100);
+}
+
+/* 場所を選ぶ（地図をタップ or 地名検索）。検索した言葉だけがOpenStreetMapに送られます */
+function openPlacePicker(){
+  let picked = draft.lat!=null ? {lat:draft.lat, lng:draft.lng} : null;
+  let pickName = $("#e_place").value.trim();
+  const s2 = $("#sheet2");
+  s2.innerHTML = `<div class="sheet-head"><button id="pkCancel">キャンセル</button><b>場所を選ぶ</b><button id="pkOk">決定</button></div>
+    <div class="placebox"><input id="pkQ" type="search" placeholder="地名・お店の名前で検索" value="${esc(pickName)}" enterkeyhint="search"><button id="pkGo">検索</button></div>
+    <div class="results" id="pkRes"></div>
+    <div id="pickmap"></div>
+    <p class="muted">地図をタップしてもピンを置けます。${draft.lat!=null?`<button id="pkClear" style="color:#d05050">場所を外す</button>`:""}</p>`;
+  s2.scrollTop = 0;
+  requestAnimationFrame(()=> s2.classList.add("open"));
+  const map = L.map("pickmap").setView(picked ? [picked.lat, picked.lng] : [35.68,139.76], picked ? 15 : 5);
+  L.tileLayer(TILE, {maxZoom:19, attribution:TILE_ATTR}).addTo(map);
+  let mk = picked ? L.marker([picked.lat,picked.lng], {icon:pinIcon()}).addTo(map) : null;
+  const setPin = (lat,lng) => { picked = {lat,lng}; if (mk) mk.setLatLng([lat,lng]); else mk = L.marker([lat,lng],{icon:pinIcon()}).addTo(map); };
+  map.on("click", e => setPin(e.latlng.lat, e.latlng.lng));
+  setTimeout(()=>map.invalidateSize(), 300);
+  const close = () => { s2.classList.remove("open"); setTimeout(()=>{ map.remove(); s2.innerHTML=""; }, 260); };
+  $("#pkCancel").onclick = close;
+  $("#pkOk").onclick = () => {
+    if (picked){ draft.lat = +picked.lat.toFixed(6); draft.lng = +picked.lng.toFixed(6); }
+    if (pickName && !$("#e_place").value.trim()) $("#e_place").value = pickName;
+    updatePlaceBtn(); close();
+  };
+  const clr = $("#pkClear"); if (clr) clr.onclick = () => { delete draft.lat; delete draft.lng; updatePlaceBtn(); close(); };
+  const search = async () => {
+    const q = $("#pkQ").value.trim(); if (!q) return;
+    $("#pkRes").innerHTML = `<div class="muted" style="padding:8px 4px">検索中…</div>`;
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=ja&q=${encodeURIComponent(q)}`);
+      const js = await r.json();
+      if (!js.length){ $("#pkRes").innerHTML = `<div class="muted" style="padding:8px 4px">見つかりませんでした。地図をタップして選んでください</div>`; return; }
+      $("#pkRes").innerHTML = js.map((p,i)=>`<button data-i="${i}">📍 ${esc(p.display_name)}</button>`).join("");
+      $("#pkRes").querySelectorAll("button").forEach(b => b.onclick = () => {
+        const p = js[Number(b.dataset.i)];
+        setPin(Number(p.lat), Number(p.lon)); map.setView([Number(p.lat), Number(p.lon)], 16);
+        pickName = p.name || q; $("#pkRes").innerHTML = "";
+      });
+    } catch(err){ $("#pkRes").innerHTML = `<div class="muted" style="padding:8px 4px">検索できませんでした（通信を確認してね）。地図をタップして選べます</div>`; }
+  };
+  $("#pkGo").onclick = search;
+  $("#pkQ").onkeydown = e => { if (e.key==="Enter" && !e.isComposing){ e.preventDefault(); search(); } };
+}
+function updatePlaceBtn(){ const b=$("#pickPlace"); if (b) b.textContent = draft.lat!=null ? "📍 設定済" : "📍 地図"; }
+
 /* ========== view events ========== */
 function bindView(){
   const v = $("#view");
   v.querySelectorAll("[data-open]").forEach(el => el.onclick = e => { e.stopPropagation(); openDetail(el.dataset.open); });
-  v.querySelectorAll("[data-go]").forEach(el => el.onclick = () => setTab(el.dataset.go));
+  v.querySelectorAll("[data-go]").forEach(el => el.onclick = e => { e.stopPropagation(); setTab(el.dataset.go); });
+  v.querySelectorAll("[data-dose]").forEach(b => b.onclick = async e => { e.stopPropagation(); await toggleDose(b.dataset.dose); render(); });
   const q = $("#q");
-  if (q) q.oninput = () => { query = q.value; const pos=q.selectionStart; render(); const nq=$("#q"); nq.focus(); nq.setSelectionRange(pos,pos); };
+  if (q) q.addEventListener("input", () => {
+    query = q.value;
+    const lb = $("#listBody"); lb.innerHTML = listBody();
+    lb.querySelectorAll("[data-open]").forEach(el => el.onclick = () => openDetail(el.dataset.open));
+  });
+  if (tab==="map") initBigMap();
+  if (tab==="health"){
+    drawChart();
+    v.querySelectorAll("[data-range]").forEach(b => b.onclick = () => { chartRange = Number(b.dataset.range);
+      v.querySelectorAll("[data-range]").forEach(x=>x.classList.toggle("on", x===b)); drawChart(); });
+    v.querySelectorAll("[data-hedit]").forEach(el => el.onclick = () => openHealthEditor(el.dataset.hedit));
+    $("#addMed").onclick = () => openMedEditor(null);
+    v.querySelectorAll("[data-medit]").forEach(b => b.onclick = () => openMedEditor(b.dataset.medit));
+    const ib = $("#icsBtn"); if (ib) ib.onclick = exportICS;
+  }
   if (tab==="settings"){
     $("#saveSettings").onclick = async () => {
       Object.assign(settings, { me:$("#s_me").value.trim(), her:$("#s_her").value.trim(), start:$("#s_start").value,
         herBirthday:$("#s_hb").value, myBirthday:$("#s_mb").value });
       await KV.set("settings", settings); toast("保存しました 💗");
     };
+    v.querySelectorAll("[data-color]").forEach(b => b.onclick = async () => { settings.color = b.dataset.color; applyTheme(); await KV.set("settings", settings); render(); });
+    v.querySelectorAll("[data-mode]").forEach(b => b.onclick = async () => { settings.mode = b.dataset.mode; applyTheme(); await KV.set("settings", settings); render(); });
     $("#addCustom").onclick = async () => {
       const name=$("#c_name").value.trim(), date=$("#c_date").value;
       if (!name || !date) return toast("名前と日付を入れてね");
@@ -402,13 +771,13 @@ function bindView(){
     $("#exportBtn").onclick = exportData;
     $("#importBtn").onclick = () => $("#importInput").click();
     $("#wipeBtn").onclick = async () => {
-      if (!confirm("本当にすべての思い出と設定を削除しますか？\n（元に戻せません）")) return;
+      if (!confirm("本当にすべての思い出・体調・設定を削除しますか？\n（元に戻せません）")) return;
       if (!confirm("最終確認：削除してよいですか？")) return;
-      await Mem.clear(); settings = { me:"", her:"", start:"", herBirthday:"", myBirthday:"", custom:[], lastBackup:"" };
-      await KV.set("settings", settings); memories=[]; render(); toast("削除しました");
+      await Mem.clear(); await Health.clear(); settings = {...DEFAULT_SETTINGS}; medlog = {};
+      await KV.set("settings", settings); await KV.set("medlog", medlog); memories=[]; health=[]; applyTheme(); render(); toast("削除しました");
     };
     if (navigator.storage?.estimate) navigator.storage.estimate().then(e => {
-      const u = $("#usage"); if (u) u.textContent = `使用中：約${(e.usage/1048576).toFixed(1)}MB ・ 思い出${memories.length}件`;
+      const u = $("#usage"); if (u) u.textContent = `使用中：約${(e.usage/1048576).toFixed(1)}MB ・ 思い出${memories.length}件 ・ 体調${health.length}日`;
     });
   }
 }
@@ -433,13 +802,17 @@ function openEditor(m){
     <label>日付</label><input type="date" id="e_date" value="${esc(draft.date)}">
     <label>タイトル</label><input id="e_title" value="${esc(draft.title)}" placeholder="例：初めての水族館">
     <label>写真</label><div class="photos-edit" id="e_photos"></div>
-    <label>場所</label><input id="e_place" value="${esc(draft.place)}" placeholder="例：江ノ島">
+    <label>場所</label><div class="placebox"><input id="e_place" value="${esc(draft.place)}" placeholder="例：江ノ島"><button id="pickPlace">📍 地図</button></div>
     <label>気分</label><div class="mood" id="e_mood">${MOODS.map(x=>`<button data-m="${x}" class="${draft.mood===x?"on":""}">${x}</button>`).join("")}</div>
     <label>メモ</label><textarea id="e_note" placeholder="その日あったこと、話したこと、覚えておきたいこと…">${esc(draft.note)}</textarea>
     <div style="height:16px"></div><button class="btn" id="saveEd2">保存</button>`);
-  renderDraftPhotos();
+  renderDraftPhotos(); updatePlaceBtn();
   $("#cancelEd").onclick = closeSheet;
   $("#saveEd").onclick = $("#saveEd2").onclick = saveDraft;
+  $("#pickPlace").onclick = () => {
+    if (typeof L === "undefined") return toast("地図を読み込めませんでした");
+    openPlacePicker();
+  };
   $("#e_mood").querySelectorAll("button").forEach(b => b.onclick = () => {
     draft.mood = draft.mood===b.dataset.m ? "" : b.dataset.m;
     $("#e_mood").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.m===draft.mood));
@@ -469,9 +842,8 @@ async function saveDraft(){
   try { await Mem.put(draft); } catch(err){ return alert("保存できませんでした：" + err.message); }
   const i = memories.findIndex(x=>x.id===draft.id);
   if (i>=0) memories[i]=draft; else memories.push(draft);
-  const id = draft.id; draft = null;
+  draft = null;
   closeSheet(); render(); toast("保存しました 💗");
-  return id;
 }
 function openDetail(id){
   const m = memories.find(x=>x.id===id); if (!m) return;
@@ -479,7 +851,7 @@ function openDetail(id){
     <div class="detail">
       <div class="muted">${jp(m.date)} ・ ${daysAgo(m.date)}</div>
       <h2>${m.mood?m.mood+" ":""}${esc(m.title||"無題")}</h2>
-      ${m.place?`<span class="chip">📍 ${esc(m.place)}</span>`:""}
+      ${m.place||m.lat!=null?`<button class="chip" id="dtPlace">📍 ${esc(m.place||"地図で見る")}${m.lat!=null?" ›":""}</button>`:""}
       ${settings.start && m.date>=settings.start?`<span class="chip">付き合って${daysBetween(parse(settings.start),parse(m.date))+1}日目</span>`:""}
       <div class="detail-photos" style="margin-top:12px">${(m.photos||[]).map(p=>`<img src="${p}" alt="">`).join("")}</div>
       <div class="note">${esc(m.note||"")}</div>
@@ -488,6 +860,8 @@ function openDetail(id){
     </div>`);
   $("#closeDt").onclick = closeSheet;
   $("#editDt").onclick = () => { closeSheet(); setTimeout(()=>openEditor(m), 260); };
+  const dp = $("#dtPlace");
+  if (dp && m.lat!=null) dp.onclick = () => { focusMemId = m.id; closeSheet(); setTab("map"); };
   $("#delDt").onclick = async () => {
     if (!confirm("この思い出を削除しますか？")) return;
     await Mem.del(id); memories = memories.filter(x=>x.id!==id); closeSheet(); render(); toast("削除しました");
@@ -501,13 +875,89 @@ function daysAgo(s){
   if (n===0) return "今日"; if (n<0) return `${-n}日後`; if (n<365) return `${n}日前`;
   return `${Math.floor(n/365)}年前`;
 }
+
+/* 体調の記録 */
+function openHealthEditor(date){
+  const cur = health.find(x=>x.date===date);
+  const d = cur ? JSON.parse(JSON.stringify(cur)) : {date, level:0, symptoms:[], temp:"", note:""};
+  openSheet(`<div class="sheet-head"><button id="hCancel">キャンセル</button><b>${esc(herName())}の体調</b><button id="hSave">保存</button></div>
+    <label>日付</label><input type="date" id="h_date" value="${esc(d.date)}">
+    <label>調子はどう？</label>
+    <div class="levels" id="h_lv">${LEVELS.map(L=>`<button data-v="${L.v}" class="${d.level===L.v?"on":""}"><span class="e">${L.e}</span>${L.t}</button>`).join("")}</div>
+    <label>気になること（いくつでも）</label>
+    <div class="chips" id="h_sym">${SYMPTOMS.map(s=>`<button data-s="${s}" class="${d.symptoms.includes(s)?"on":""}">${s}</button>`).join("")}</div>
+    <label>体温（わかれば）</label><input id="h_temp" type="number" inputmode="decimal" step="0.1" min="34" max="42" placeholder="例：36.8" value="${esc(d.temp)}">
+    <label>メモ</label><textarea id="h_note" placeholder="例：朝から頭が痛そう。早めに帰った">${esc(d.note)}</textarea>
+    <div style="height:16px"></div><button class="btn" id="hSave2">保存</button>
+    ${cur?`<div style="height:12px"></div><button class="btn danger" id="hDel">この日の記録を削除</button>`:""}`);
+  $("#h_lv").querySelectorAll("button").forEach(b => b.onclick = () => {
+    d.level = Number(b.dataset.v); $("#h_lv").querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===b));
+  });
+  $("#h_sym").querySelectorAll("button").forEach(b => b.onclick = () => {
+    const s = b.dataset.s; d.symptoms = d.symptoms.includes(s) ? d.symptoms.filter(x=>x!==s) : [...d.symptoms, s];
+    b.classList.toggle("on");
+  });
+  $("#hCancel").onclick = closeSheet;
+  $("#hSave").onclick = $("#hSave2").onclick = async () => {
+    if (!d.level) return toast("調子の顔をえらんでね");
+    const newDate = $("#h_date").value || date;
+    const rec = {date:newDate, level:d.level, symptoms:d.symptoms, temp:$("#h_temp").value.trim(), note:$("#h_note").value, updatedAt:Date.now()};
+    if (cur && newDate !== cur.date){ await Health.del(cur.date); health = health.filter(x=>x.date!==cur.date); }
+    await Health.put(rec);
+    health = health.filter(x=>x.date!==newDate); health.push(rec);
+    closeSheet(); render(); toast("記録しました");
+  };
+  const del = $("#hDel");
+  if (del) del.onclick = async () => {
+    if (!confirm("この日の体調記録を削除しますか？")) return;
+    await Health.del(cur.date); health = health.filter(x=>x.date!==cur.date); closeSheet(); render();
+  };
+}
+
+/* お薬の登録 */
+function openMedEditor(id){
+  const cur = (settings.meds||[]).find(m=>m.id===id);
+  const d = cur ? JSON.parse(JSON.stringify(cur)) : {id:uid(), name:"", times:[], note:""};
+  const drawTimes = () => {
+    $("#m_times").innerHTML = d.times.length ? d.times.map((t,i)=>`<span>${esc(t)}<button data-rt="${i}" aria-label="削除">✕</button></span>`).join("") : `<span class="muted" style="background:none;padding:0">まだありません</span>`;
+    $("#m_times").querySelectorAll("[data-rt]").forEach(b => b.onclick = () => { d.times.splice(Number(b.dataset.rt),1); drawTimes(); });
+  };
+  openSheet(`<div class="sheet-head"><button id="mCancel">キャンセル</button><b>${cur?"お薬を編集":"お薬を追加"}</b><button id="mSave">保存</button></div>
+    <label>お薬の名前</label><input id="m_name" value="${esc(d.name)}" placeholder="例：ピル、鉄剤、漢方">
+    <label>飲む時間（毎日・いくつでも）</label>
+    <div class="placebox"><input type="time" id="m_t" value="08:00"><button id="m_addt">＋ 時間を追加</button></div>
+    <div class="times" id="m_times"></div>
+    <label>メモ</label><input id="m_note" value="${esc(d.note)}" placeholder="例：食後に1錠">
+    <div style="height:16px"></div><button class="btn" id="mSave2">保存</button>
+    ${cur?`<div style="height:12px"></div><button class="btn danger" id="mDel">このお薬を削除</button>`:""}`);
+  drawTimes();
+  $("#m_addt").onclick = () => {
+    const t = $("#m_t").value; if (!t) return;
+    if (!d.times.includes(t)) d.times.push(t); d.times.sort(); drawTimes();
+  };
+  $("#mCancel").onclick = closeSheet;
+  $("#mSave").onclick = $("#mSave2").onclick = async () => {
+    d.name = $("#m_name").value.trim(); d.note = $("#m_note").value.trim();
+    if (!d.name) return toast("お薬の名前を入れてね");
+    if (!d.times.length) { const t=$("#m_t").value; if (t) d.times.push(t); else return toast("時間を追加してね"); }
+    settings.meds = (settings.meds||[]).filter(m=>m.id!==d.id).concat([d]);
+    await KV.set("settings", settings); closeSheet(); render();
+    toast(cur ? "保存しました（カレンダーも登録し直してね）" : "追加しました");
+  };
+  const del = $("#mDel");
+  if (del) del.onclick = async () => {
+    if (!confirm("このお薬を削除しますか？")) return;
+    settings.meds = settings.meds.filter(m=>m.id!==d.id); await KV.set("settings", settings); closeSheet(); render();
+  };
+}
+
 $("#viewerClose").onclick = $("#viewer").onclick = () => $("#viewer").style.display = "none";
 $("#fab").onclick = () => openEditor(null);
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
 
 /* ========== backup ========== */
 async function exportData(){
-  const data = { app:"omoide", version:1, exportedAt:new Date().toISOString(), settings, memories };
+  const data = { app:"omoide", version:2, exportedAt:new Date().toISOString(), settings, memories, health, medlog };
   const blob = new Blob([JSON.stringify(data)], {type:"application/json"});
   const name = `思い出バックアップ_${todayStr()}.json`;
   const file = new File([blob], name, {type:"application/json"});
@@ -528,19 +978,28 @@ $("#importInput").onchange = async e => {
     if (data.app!=="omoide" || !Array.isArray(data.memories)) throw new Error("このアプリのバックアップではないようです");
     const ids = new Set(memories.map(m=>m.id));
     const add = data.memories.filter(m=>!ids.has(m.id));
-    if (!confirm(`${data.memories.length}件の思い出が入っています（うち新しいもの${add.length}件）。\n読み込みますか？（今あるデータは消えません）`)) return;
+    const hd = new Set(health.map(h=>h.date));
+    const addH = (data.health||[]).filter(h=>!hd.has(h.date));
+    if (!confirm(`思い出${data.memories.length}件（新しいもの${add.length}件）、体調${(data.health||[]).length}日分（新しいもの${addH.length}日）が入っています。\n読み込みますか？（今あるデータは消えません）`)) return;
     for (const m of add) await Mem.put(m);
-    memories.push(...add);
-    if (!settings.start && data.settings) { settings = {...settings, ...data.settings}; await KV.set("settings", settings); }
-    render(); toast(`${add.length}件を読み込みました`);
+    for (const h of addH) await Health.put(h);
+    memories.push(...add); health.push(...addH);
+    if (data.medlog) { for (const [k,v] of Object.entries(data.medlog)) medlog[k] = {...v, ...(medlog[k]||{})}; await KV.set("medlog", medlog); }
+    if (data.settings){
+      if (!settings.start) settings = {...settings, ...data.settings};
+      else if (!(settings.meds||[]).length && (data.settings.meds||[]).length) settings.meds = data.settings.meds;
+      await KV.set("settings", settings); applyTheme();
+    }
+    render(); toast(`思い出${add.length}件・体調${addH.length}日を読み込みました`);
   } catch(err){ alert("読み込みに失敗しました：" + err.message); }
 };
 
 /* ========== icon (generated, no external files) ========== */
 function makeIcon(){
+  const t = THEMES[settings.color] || THEMES.pink;
   const c = document.createElement("canvas"); c.width = c.height = 180;
   const g = c.getContext("2d");
-  const gr = g.createLinearGradient(0,0,180,180); gr.addColorStop(0,"#f6a5ad"); gr.addColorStop(1,"#e8737f");
+  const gr = g.createLinearGradient(0,0,180,180); gr.addColorStop(0,t.l[1]); gr.addColorStop(0.15,t.l[0]); gr.addColorStop(1,t.l[0]);
   g.fillStyle = gr; g.fillRect(0,0,180,180);
   g.font = "100px -apple-system, sans-serif"; g.textAlign="center"; g.textBaseline="middle";
   g.fillStyle="#fff"; g.fillText("♥", 90, 98);
@@ -549,13 +1008,18 @@ function makeIcon(){
 
 /* ========== boot ========== */
 (async function(){
-  makeIcon();
   try {
-    const s = await KV.get("settings"); if (s) settings = {...settings, ...s};
+    const s = await KV.get("settings"); if (s) settings = {...DEFAULT_SETTINGS, ...s};
+    applyTheme();
     memories = await Mem.all();
-  } catch(err){ $("#view").innerHTML = `<div class="card">データを開けませんでした：${esc(err.message)}</div>`; return; }
+    health = await Health.all();
+    medlog = (await KV.get("medlog")) || {};
+  } catch(err){ applyTheme(); $("#view").innerHTML = `<div class="card">データを開けませんでした：${esc(err.message)}</div>`; return; }
   if (navigator.storage?.persist) navigator.storage.persist().catch(()=>{});
   render();
+  // アプリに戻ってきたとき・日付が変わったときにホームの表示を更新
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && (tab==="home"||tab==="health") && !$("#sheet").classList.contains("open")) render(); });
+  let resizeT; addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(()=>{ if (tab==="health") drawChart(); }, 150); });
 })();
 </script>
 </body>
