@@ -893,7 +893,7 @@ function bindView(){
     $("#saveSettings").onclick = async () => {
       Object.assign(settings, { me:$("#s_me").value.trim(), her:$("#s_her").value.trim(), start:$("#s_start").value,
         herBirthday:$("#s_hb").value, myBirthday:$("#s_mb").value });
-      await KV.set("settings", settings); toast("保存しました 💗");
+      await KV.set("settings", settings); toast("保存しました");
     };
     v.querySelectorAll("[data-color]").forEach(b => b.onclick = async () => { settings.color = b.dataset.color; applyTheme(); await KV.set("settings", settings); render(); });
     v.querySelectorAll("[data-mode]").forEach(b => b.onclick = async () => { settings.mode = b.dataset.mode; applyTheme(); await KV.set("settings", settings); render(); });
@@ -997,7 +997,7 @@ async function saveDraft(){
     pendingWish = null;
   }
   draft = null;
-  closeSheet(); render(); toast("保存しました 💗");
+  closeSheet(); render(); toast("保存しました");
 }
 function openDetail(id){
   const m = memories.find(x=>x.id===id); if (!m) return;
