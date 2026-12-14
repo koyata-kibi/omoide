@@ -1120,13 +1120,27 @@ function jsonp(url){
     document.head.appendChild(sc);
   });
 }
+/* iTunesの検索：まず普通の通信(fetch)、だめならJSONPで再挑戦 */
+async function itunesGet(url){
+  const errs = [];
+  try {
+    const ctl = new AbortController(), t = setTimeout(()=>ctl.abort(), 10000);
+    const r = await fetch(url, {mode:"cors", signal:ctl.signal, credentials:"omit", referrerPolicy:"no-referrer"});
+    clearTimeout(t);
+    if (r.ok) return await r.json();
+    errs.push("HTTP " + r.status);
+  } catch(e){ errs.push(e.name==="AbortError" ? "timeout" : (e.message||"fetch")); }
+  try { return await jsonp(url); }
+  catch(e){ errs.push(e.message); }
+  const err = new Error("曲の検索サービスにつながりませんでした"); err.detail = errs.join(" / "); throw err;
+}
 const bigArt = u => u ? u.replace(/\/\d+x\d+bb\./, "/600x600bb.") : "";
 function fromItunes(r){
   return { kind:"itunes", id:String(r.trackId||r.collectionId), title:r.trackName||r.collectionName||"", artist:r.artistName||"",
     art:bigArt(r.artworkUrl100||r.artworkUrl60), preview:r.previewUrl||"", url:r.trackViewUrl||r.collectionViewUrl||"" };
 }
 async function searchSongs(q){
-  const d = await jsonp(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=JP&lang=ja_jp&media=music&entity=song&limit=25`);
+  const d = await itunesGet(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=JP&lang=ja_jp&media=music&entity=song&limit=25`);
   return (d.results||[]).filter(r=>r.trackId).map(fromItunes);
 }
 /* 共有リンクを読む */
@@ -1145,7 +1159,7 @@ function parseMusicLink(text){
 async function enrichLink(song){
   try {
     if (song.kind==="apple" && /^\d+$/.test(song.id)){
-      const d = await jsonp(`https://itunes.apple.com/lookup?id=${song.id}&country=${song.country||"JP"}&lang=ja_jp`);
+      const d = await itunesGet(`https://itunes.apple.com/lookup?id=${song.id}&country=${song.country||"JP"}&lang=ja_jp`);
       const r = (d.results||[])[0];
       if (r) { const it = fromItunes(r); Object.assign(song, {title:it.title, artist:it.artist, art:it.art, preview:it.preview}); }
     } else if (song.kind==="spotify"){
@@ -1201,7 +1215,11 @@ function openSongPicker(onAdd){
         const q = $("#spQ").value.trim(); if (!q) return;
         const box = $("#spRes"); box.style.display = ""; box.innerHTML = `<div class="muted">検索中…</div>`;
         try { results = await searchSongs(q); drawRes(); }
-        catch(err){ box.innerHTML = `<div class="muted">${esc(err.message)}。通信を確認してね</div>`; }
+        catch(err){
+          box.innerHTML = `<div class="muted">${esc(err.message)}。少し待ってもう一度試すか、「🔗 リンクを貼る」を使ってね。</div>
+            <a class="btn ghost" style="display:block;text-align:center;text-decoration:none;margin-top:10px" href="https://music.apple.com/jp/search?term=${encodeURIComponent(q)}" target="_blank" rel="noopener">Apple Musicで「${esc(q)}」を探す</a>
+            <div class="muted" style="margin-top:8px;font-size:11px">詳細：${esc(err.detail||"")}</div>`;
+        }
       };
       const drawRes = () => {
         const box = $("#spRes");
