@@ -147,9 +147,28 @@ nav button.on{color:var(--accent);font-weight:600}
 .detail h2{margin:4px 0 2px;font-size:22px}
 .detail .note{white-space:pre-wrap;margin-top:12px}
 .chip{display:inline-block;background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:2px 10px;font-size:12px;margin:6px 6px 0 0}
-.viewer{position:fixed;inset:0;background:#000;z-index:3000;display:none;align-items:center;justify-content:center}
-.viewer img{max-width:100%;max-height:100%}
-.viewer button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;color:#fff;font-size:28px}
+.viewer{position:fixed;inset:0;background:#000;z-index:3000;display:none}
+.vtrack{position:absolute;inset:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior:contain}
+.vtrack::-webkit-scrollbar,.carousel::-webkit-scrollbar{display:none}
+.vslide{flex:0 0 100%;width:100%;height:100%;display:flex;align-items:center;justify-content:center;scroll-snap-align:center;scroll-snap-stop:always}
+.vslide img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.vtop{position:absolute;left:0;right:0;top:0;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;justify-content:space-between;align-items:center;
+  color:#fff;background:linear-gradient(#0009,#0000);pointer-events:none}
+.vtop *{pointer-events:auto}
+.vtop button{color:#fff;font-size:26px;padding:2px 6px}
+.vcount{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.vcap{position:absolute;left:0;right:0;bottom:0;padding:24px 18px calc(18px + env(safe-area-inset-bottom));color:#fff;background:linear-gradient(#0000,#000a)}
+.vcap .t{font-weight:700}
+.vcap .d{font-size:13px;opacity:.8}
+.vcap button{color:#fff;font-size:13px;text-decoration:underline;padding:4px 0 0}
+.carousel-wrap{position:relative;margin-top:12px}
+.carousel{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;border-radius:14px;scrollbar-width:none;overscroll-behavior-x:contain}
+.carousel img{flex:0 0 100%;width:100%;aspect-ratio:4/5;object-fit:cover;scroll-snap-align:center;scroll-snap-stop:always;display:block;cursor:zoom-in}
+.ccount{position:absolute;top:10px;right:10px;background:#0008;color:#fff;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px}
+.dots{display:flex;justify-content:center;gap:6px;margin-top:8px}
+.dots i{width:7px;height:7px;border-radius:50%;background:var(--line);transition:background .2s}
+.dots i.on{background:var(--accent)}
+.backup-due{border:2px solid var(--accent)}
 .toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);
   background:#000c;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:3001;display:none;white-space:nowrap}
 .hint{background:var(--accent-soft);color:var(--ink);border-radius:14px;padding:12px 14px;font-size:13px;margin-bottom:14px}
@@ -180,7 +199,9 @@ nav button.on{color:var(--accent);font-weight:600}
 <div class="sheet-bg" id="sheetBg"></div>
 <div class="sheet" id="sheet"></div>
 <div class="sheet top" id="sheet2"></div>
-<div class="viewer" id="viewer"><img id="viewerImg" alt=""><button id="viewerClose">✕</button></div>
+<div class="viewer" id="viewer"><div class="vtrack" id="vtrack"></div>
+  <div class="vtop"><span class="vcount" id="vcount"></span><button id="viewerClose" aria-label="閉じる">✕</button></div>
+  <div class="vcap" id="vcap"></div></div>
 <div class="toast" id="toast"></div>
 <input type="file" id="fileInput" accept="image/*" multiple class="hidden">
 <input type="file" id="importInput" accept="application/json,.json" class="hidden">
@@ -218,10 +239,12 @@ async function tx(store, mode, fn){
   });
 }
 const reqP = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+let lastChange = 0;   // 最後にデータを変えた時刻（バックアップのお知らせ用）
+function markChanged(){ lastChange = Date.now(); KV.set("lastChange", lastChange).catch(()=>{}); }
 const store = name => ({
   all: () => tx(name,"readonly", s => reqP(s.getAll())),
-  put: v => tx(name,"readwrite", s => { s.put(v); }),
-  del: k => tx(name,"readwrite", s => { s.delete(k); }),
+  put: v => tx(name,"readwrite", s => { s.put(v); }).then(markChanged),
+  del: k => tx(name,"readwrite", s => { s.delete(k); }).then(markChanged),
   clear: () => tx(name,"readwrite", s => { s.clear(); }),
 });
 const Mem = store("memories");
@@ -233,7 +256,7 @@ const KV = {
 
 /* ========== state ========== */
 const DEFAULT_SETTINGS = { me:"", her:"", start:"", herBirthday:"", myBirthday:"", custom:[], lastBackup:"",
-  color:"pink", mode:"auto", meds:[] };
+  color:"pink", mode:"auto", meds:[], backupEvery:7, lastBackupAt:0 };
 let memories = [];
 let health = [];          // [{date, level, symptoms[], temp, note}]
 let medlog = {};          // { "2026-12-14": { "<medId>@08:00": timestamp } }
@@ -444,6 +467,7 @@ function renderHome(){
       <div class="days">${n.toLocaleString()}<small> 日目</small></div>
       <div class="since">${jp(settings.start)} から</div></div>`;
   }
+  if (backupDue()) h += backupCard();
   // 今日のお薬
   if (todaysDoses().length){
     h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>💊 今日のお薬</b>
@@ -483,14 +507,24 @@ function renderHome(){
   if (!recent.length) h += `<p class="muted">右下の ＋ から最初の思い出を残そう</p>`;
   for (const m of recent) h += `<div style="margin-top:12px">${memRow(m)}</div>`;
   h += `</div>`;
-  if (memories.length && needBackupNag()){
-    h += `<div class="hint">💾 前回のバックアップから時間が経っています。<button style="color:var(--accent);font-weight:600" data-go="settings">設定</button> から保存しておくと安心です。</div>`;
-  }
   return h;
 }
-function needBackupNag(){
-  if (!settings.lastBackup) return memories.length >= 3;
-  return daysBetween(parse(settings.lastBackup), new Date()) > 30;
+/* バックアップのお知らせ：前回から変更があり、設定した日数が過ぎたら出す */
+function backupDue(){
+  if (!settings.backupEvery) return false;
+  if (!memories.length && !health.length) return false;
+  const last = settings.lastBackupAt || (settings.lastBackup ? parse(settings.lastBackup).getTime() : 0);
+  if (!last) return true;
+  if (lastChange && lastChange <= last) return false;
+  return (Date.now() - last) / 86400000 >= settings.backupEvery;
+}
+function backupCard(){
+  const last = settings.lastBackup;
+  return `<div class="card backup-due"><div style="display:flex;gap:12px;align-items:center">
+    <span style="font-size:30px">💾</span><div style="min-width:0"><b>バックアップしておこう</b>
+    <div class="muted">${last?`前回は${daysBetween(parse(last), new Date())}日前。そのあと追加・変更した思い出があります`:"まだ一度もバックアップしていません"}</div></div></div>
+    <div style="height:10px"></div><button class="btn" data-backup>今すぐバックアップ</button>
+    <div class="muted" style="margin-top:8px">共有メニューが開いたら「"ファイル"に保存」→「iCloud Drive」を選ぶと、iPhoneが壊れても残ります。</div></div>`;
 }
 function sorted(){ return [...memories].sort((a,b)=> b.date.localeCompare(a.date) || b.createdAt-a.createdAt); }
 function memRow(m){
@@ -524,7 +558,7 @@ function renderPhotos(){
   for (const m of sorted()) (m.photos||[]).forEach(p=>ps.push({p, id:m.id}));
   if (!ps.length) return `<div class="empty"><div class="big">🖼️</div>写真つきの思い出を追加するとここに並びます</div>`;
   $("#headSub").textContent = ps.length + "枚";
-  return `<div class="grid">${ps.map(x=>`<img src="${x.p}" data-open="${x.id}" loading="lazy" alt="">`).join("")}</div>`;
+  return `<div class="grid">${ps.map((x,i)=>`<img src="${x.p}" data-gi="${i}" loading="lazy" alt="">`).join("")}</div>`;
 }
 function renderMap(){
   const n = memories.filter(m=>m.lat!=null).length;
@@ -595,10 +629,23 @@ function renderSettings(){
     <div class="row"><div><label>日付</label><input type="date" id="c_date"></div>
     <div><label>くり返し</label><select id="c_yearly"><option value="1">毎年</option><option value="0">1回だけ</option></select></div></div>
     <div style="height:12px"></div><button class="btn ghost" id="addCustom">記念日を追加</button></div>`;
-  h += `<div class="card"><b>バックアップ</b>
-    <p class="muted" style="margin:4px 0 12px">データはこのiPhoneのSafari内だけに保存されています。機種変更やデータ消去に備えて、ときどきファイルに書き出して「ファイル」アプリやiCloud Driveに保存しておいてください。<br>前回：${s.lastBackup?jp(s.lastBackup):"まだ"}</p>
-    <div class="row"><button class="btn" id="exportBtn">書き出す</button><button class="btn ghost" id="importBtn">読み込む</button></div>
-    <p class="muted" id="usage" style="margin-top:10px"></p></div>`;
+  const lastAt = s.lastBackupAt ? new Date(s.lastBackupAt) : null;
+  h += `<div class="card" id="backupCard"><b>💾 バックアップ</b>
+    <p class="muted" style="margin:4px 0 10px">データはこのiPhoneの中だけにあります。機種変更・故障・Safariのデータ消去で消えてしまうので、ファイルに書き出して<b>iCloud Drive</b>に保存しておくと安心です。写真も全部入ります。</p>
+    <div class="ann first" style="padding-top:0"><div class="left"><div class="t">前回のバックアップ</div>
+      <div class="muted">${lastAt?`${jp(ymd(lastAt))} ${lastAt.getHours()}:${String(lastAt.getMinutes()).padStart(2,"0")}`:s.lastBackup?jp(s.lastBackup):"まだしていません"}</div></div>
+      <span class="${backupDue()?"cd":"muted"}">${backupDue()?"そろそろ":"OK"}</span></div>
+    <label>お知らせの間隔（変更があったときだけホームに表示）</label>
+    <div class="seg">${[[1,"毎日"],[7,"毎週"],[14,"2週間"],[30,"毎月"],[0,"オフ"]].map(([k,t])=>`<button data-every="${k}" class="${(s.backupEvery??7)===k?"on":""}">${t}</button>`).join("")}</div>
+    <div style="height:12px"></div>
+    <div class="row"><button class="btn" id="exportBtn">バックアップ</button><button class="btn ghost" id="importBtn">復元する</button></div>
+    <details style="margin-top:10px"><summary class="muted">保存のしかた・復元のしかた</summary>
+      <ol class="muted" style="padding-left:20px;margin:6px 0">
+        <li>「今すぐバックアップ」→ 共有メニューで「"ファイル"に保存」</li>
+        <li>「iCloud Drive」の中のフォルダ（例：思い出バックアップ）を選んで保存</li>
+        <li>復元は「復元する」→ 保存したファイルを選ぶだけ。今あるデータは消えず、足りない分だけ追加されます</li>
+      </ol></details>
+    <p class="muted" id="usage" style="margin-top:6px"></p></div>`;
   h += `<div class="card"><button class="btn danger" id="wipeBtn">すべてのデータを削除</button></div>`;
   return h;
 }
@@ -733,6 +780,7 @@ function bindView(){
   const v = $("#view");
   v.querySelectorAll("[data-open]").forEach(el => el.onclick = e => { e.stopPropagation(); openDetail(el.dataset.open); });
   v.querySelectorAll("[data-go]").forEach(el => el.onclick = e => { e.stopPropagation(); setTab(el.dataset.go); });
+  v.querySelectorAll("[data-backup]").forEach(b => b.onclick = exportData);
   v.querySelectorAll("[data-dose]").forEach(b => b.onclick = async e => { e.stopPropagation(); await toggleDose(b.dataset.dose); render(); });
   const q = $("#q");
   if (q) q.addEventListener("input", () => {
@@ -741,6 +789,10 @@ function bindView(){
     lb.querySelectorAll("[data-open]").forEach(el => el.onclick = () => openDetail(el.dataset.open));
   });
   if (tab==="map") initBigMap();
+  if (tab==="photos"){
+    const items = []; for (const m of sorted()) (m.photos||[]).forEach(p=>items.push({src:p, memId:m.id}));
+    v.querySelectorAll("[data-gi]").forEach(img => img.onclick = () => openViewer(items, Number(img.dataset.gi)));
+  }
   if (tab==="health"){
     drawChart();
     v.querySelectorAll("[data-range]").forEach(b => b.onclick = () => { chartRange = Number(b.dataset.range);
@@ -769,6 +821,7 @@ function bindView(){
       settings.custom.splice(Number(b.dataset.delcustom),1); await KV.set("settings", settings); render();
     });
     $("#exportBtn").onclick = exportData;
+    v.querySelectorAll("[data-every]").forEach(b => b.onclick = async () => { settings.backupEvery = Number(b.dataset.every); await KV.set("settings", settings); render(); });
     $("#importBtn").onclick = () => $("#importInput").click();
     $("#wipeBtn").onclick = async () => {
       if (!confirm("本当にすべての思い出・体調・設定を削除しますか？\n（元に戻せません）")) return;
@@ -853,7 +906,7 @@ function openDetail(id){
       <h2>${m.mood?m.mood+" ":""}${esc(m.title||"無題")}</h2>
       ${m.place||m.lat!=null?`<button class="chip" id="dtPlace">📍 ${esc(m.place||"地図で見る")}${m.lat!=null?" ›":""}</button>`:""}
       ${settings.start && m.date>=settings.start?`<span class="chip">付き合って${daysBetween(parse(settings.start),parse(m.date))+1}日目</span>`:""}
-      <div class="detail-photos" style="margin-top:12px">${(m.photos||[]).map(p=>`<img src="${p}" alt="">`).join("")}</div>
+      ${carousel(m.photos||[])}
       <div class="note">${esc(m.note||"")}</div>
       <div style="height:28px"></div>
       <button class="btn danger" id="delDt">この思い出を削除</button>
@@ -866,9 +919,7 @@ function openDetail(id){
     if (!confirm("この思い出を削除しますか？")) return;
     await Mem.del(id); memories = memories.filter(x=>x.id!==id); closeSheet(); render(); toast("削除しました");
   };
-  $("#sheet").querySelectorAll(".detail-photos img").forEach(img => img.onclick = () => {
-    $("#viewerImg").src = img.src; $("#viewer").style.display = "flex";
-  });
+  bindCarousel($("#sheet"), i => openViewer((m.photos||[]).map(p=>({src:p})), i));
 }
 function daysAgo(s){
   const n = daysBetween(parse(s), new Date());
@@ -941,7 +992,7 @@ function openMedEditor(id){
     if (!d.name) return toast("お薬の名前を入れてね");
     if (!d.times.length) { const t=$("#m_t").value; if (t) d.times.push(t); else return toast("時間を追加してね"); }
     settings.meds = (settings.meds||[]).filter(m=>m.id!==d.id).concat([d]);
-    await KV.set("settings", settings); closeSheet(); render();
+    await KV.set("settings", settings); markChanged(); closeSheet(); render();
     toast(cur ? "保存しました（カレンダーも登録し直してね）" : "追加しました");
   };
   const del = $("#mDel");
@@ -951,12 +1002,62 @@ function openMedEditor(id){
   };
 }
 
-$("#viewerClose").onclick = $("#viewer").onclick = () => $("#viewer").style.display = "none";
+/* ========== 写真のスライド表示 ========== */
+function carousel(photos){
+  if (!photos.length) return "";
+  if (photos.length === 1) return `<div class="carousel-wrap"><div class="carousel"><img src="${photos[0]}" data-ci="0" alt=""></div></div>`;
+  return `<div class="carousel-wrap"><div class="carousel">${photos.map((p,i)=>`<img src="${p}" data-ci="${i}" alt="">`).join("")}</div>
+    <span class="ccount">1 / ${photos.length}</span></div>
+    <div class="dots">${photos.map((_,i)=>`<i class="${i?"":"on"}"></i>`).join("")}</div>`;
+}
+function bindCarousel(root, onTap){
+  const c = root.querySelector(".carousel"); if (!c) return;
+  const cnt = root.querySelector(".ccount"), dots = [...root.querySelectorAll(".dots i")], n = c.children.length;
+  c.addEventListener("scroll", () => {
+    const i = Math.round(c.scrollLeft / c.clientWidth);
+    if (cnt) cnt.textContent = `${i+1} / ${n}`;
+    dots.forEach((d,k)=>d.classList.toggle("on", k===i));
+  }, {passive:true});
+  c.querySelectorAll("img").forEach(img => img.onclick = () => onTap(Number(img.dataset.ci)));
+}
+let viewerItems = [];
+function openViewer(items, start=0){
+  viewerItems = items;
+  const tr = $("#vtrack");
+  tr.innerHTML = items.map(it=>`<div class="vslide"><img src="${it.src}" alt="" ${Math.abs(items.indexOf(it)-start)>2?'loading="lazy"':""}></div>`).join("");
+  $("#viewer").style.display = "block";
+  document.body.style.overflow = "hidden";
+  tr.scrollLeft = start * tr.clientWidth;
+  updateViewer(start);
+}
+function viewerIndex(){ const tr=$("#vtrack"); return Math.round(tr.scrollLeft / Math.max(1,tr.clientWidth)); }
+function updateViewer(i){
+  const it = viewerItems[i]; if (!it) return;
+  $("#vcount").textContent = viewerItems.length>1 ? `${i+1} / ${viewerItems.length}` : "";
+  const m = it.memId && memories.find(x=>x.id===it.memId);
+  $("#vcap").innerHTML = m ? `<div class="t">${m.mood?m.mood+" ":""}${esc(m.title||"無題")}</div><div class="d">${jp(m.date)}${m.place?" ・ 📍"+esc(m.place):""}</div>
+    <button data-vopen="${m.id}">この思い出を開く</button>` : "";
+  $("#vcap").style.display = m ? "block" : "none";
+  const b = $("#vcap [data-vopen]"); if (b) b.onclick = () => { closeViewer(); openDetail(b.dataset.vopen); };
+}
+function closeViewer(){ $("#viewer").style.display = "none"; document.body.style.overflow = ""; $("#vtrack").innerHTML = ""; }
+let vScrollT;
+$("#vtrack").addEventListener("scroll", () => { clearTimeout(vScrollT); vScrollT = setTimeout(()=>updateViewer(viewerIndex()), 60); }, {passive:true});
+$("#viewerClose").onclick = closeViewer;
+document.addEventListener("keydown", e => {
+  if ($("#viewer").style.display !== "block") return;
+  const tr = $("#vtrack");
+  if (e.key==="Escape") closeViewer();
+  if (e.key==="ArrowRight") tr.scrollTo({left:(viewerIndex()+1)*tr.clientWidth, behavior:"smooth"});
+  if (e.key==="ArrowLeft") tr.scrollTo({left:(viewerIndex()-1)*tr.clientWidth, behavior:"smooth"});
+});
+addEventListener("resize", () => { if ($("#viewer").style.display==="block"){ const tr=$("#vtrack"), i=viewerIndex(); tr.scrollLeft = i*tr.clientWidth; } });
 $("#fab").onclick = () => openEditor(null);
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
 
 /* ========== backup ========== */
 async function exportData(){
+  toast("バックアップを準備中…");
   const data = { app:"omoide", version:2, exportedAt:new Date().toISOString(), settings, memories, health, medlog };
   const blob = new Blob([JSON.stringify(data)], {type:"application/json"});
   const name = `思い出バックアップ_${todayStr()}.json`;
@@ -968,7 +1069,7 @@ async function exportData(){
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
     }
-    settings.lastBackup = todayStr(); await KV.set("settings", settings); render(); toast("書き出しました");
+    settings.lastBackup = todayStr(); settings.lastBackupAt = Date.now(); await KV.set("settings", settings); render(); toast("バックアップしました 💾");
   } catch(err){ if (err.name!=="AbortError") alert("書き出しに失敗しました：" + err.message); }
 }
 $("#importInput").onchange = async e => {
@@ -1014,6 +1115,7 @@ function makeIcon(){
     memories = await Mem.all();
     health = await Health.all();
     medlog = (await KV.get("medlog")) || {};
+    lastChange = (await KV.get("lastChange")) || 0;
   } catch(err){ applyTheme(); $("#view").innerHTML = `<div class="card">データを開けませんでした：${esc(err.message)}</div>`; return; }
   if (navigator.storage?.persist) navigator.storage.persist().catch(()=>{});
   render();
