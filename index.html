@@ -609,8 +609,8 @@ function renderHealth(){
 function renderSettings(){
   const s = settings;
   let h = `<div class="card"><b>ふたりのこと</b>
-    <div class="row"><div><label>自分の名前</label><input id="s_me" value="${esc(s.me)}" placeholder="例：こやた"></div>
-    <div><label>彼女の名前</label><input id="s_her" value="${esc(s.her)}" placeholder="例：はな"></div></div>
+    <div class="row"><div><label>自分の名前</label><input id="s_me" value="${esc(s.me)}" placeholder="名前を入力"></div>
+    <div><label>彼女の名前</label><input id="s_her" value="${esc(s.her)}" placeholder="名前を入力"></div></div>
     <label>付き合い始めた日</label><input type="date" id="s_start" value="${esc(s.start)}">
     <div class="row"><div><label>彼女の誕生日</label><input type="date" id="s_hb" value="${esc(s.herBirthday)}"></div>
     <div><label>自分の誕生日</label><input type="date" id="s_mb" value="${esc(s.myBirthday)}"></div></div>
