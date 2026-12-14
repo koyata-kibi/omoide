@@ -233,6 +233,24 @@ nav button.on{color:var(--accent);font-weight:600}
 .wl .x{color:var(--sub);padding:4px 6px}
 .idea{border:1px dashed var(--accent);color:var(--accent);border-radius:999px;padding:6px 12px;font-size:14px}
 .idea.added{border-style:solid;background:var(--accent-soft);opacity:.6}
+/* 曲 */
+.song{display:flex;align-items:center;gap:12px;padding:8px 0}
+.song .art{width:56px;height:56px;border-radius:10px;object-fit:cover;flex:0 0 56px;background:var(--accent-soft);display:flex;align-items:center;justify-content:center;font-size:24px}
+.song .info{flex:1;min-width:0}
+.song .st{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song .sa{font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song .play{width:40px;height:40px;border-radius:50%;background:var(--accent);color:#fff;font-size:15px;flex:0 0 40px}
+.song .add{background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:6px 12px;font-weight:600;font-size:13px;flex:0 0 auto}
+.song .x{color:var(--sub);padding:4px 6px}
+.songcard{background:var(--card);border-radius:16px;padding:12px;box-shadow:var(--shadow);margin-top:10px}
+.songcard .big{width:100%;display:flex;gap:14px;align-items:center}
+.songcard .big img{width:84px;height:84px;border-radius:12px;object-fit:cover;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+.songcard .links{display:flex;gap:8px;margin-top:10px}
+.songcard .links a,.songcard .links button{flex:1;text-align:center;border-radius:10px;padding:9px 0;font-size:14px;font-weight:600;text-decoration:none;background:var(--accent-soft);color:var(--accent)}
+.songcard .links .pv{background:var(--accent);color:#fff}
+.embed{width:100%;border:0;border-radius:14px;display:block;margin-top:10px;background:var(--accent-soft)}
+.prog{height:4px;background:var(--line);border-radius:2px;margin-top:8px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--accent)}
 @media (prefers-reduced-motion: reduce){.flip,.pack,.pack .ptop{transition:none}.pack,.pack .ptop,.pack .pbody,.pack .hint2{animation:none}}
 .toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);
   background:#000c;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:3001;display:none;white-space:nowrap}
@@ -598,17 +616,18 @@ function memRow(m){
   return `<div class="mem" data-open="${m.id}">${th}<div class="body">
     <div class="muted">${jp(m.date)}${m.place?" ・ 📍"+esc(m.place):""}</div>
     <div class="title">${m.mood&&m.photos?.[0]?m.mood+" ":""}${esc(m.title||"無題")}</div>
+    ${m.songs?.length?`<div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🎵 ${esc(songLabel(m.songs[0]))}</div>`:""}
     <div class="snip">${esc(m.note||"")}</div></div></div>`;
 }
 
 /* 検索欄は作り直さず、結果部分だけ更新する（日本語入力の変換中に欄が消えないように） */
 function renderList(){
-  return `<input class="search" type="search" placeholder="🔍 タイトル・メモ・場所で検索" value="${esc(query)}" id="q" enterkeyhint="search">
+  return `<input class="search" type="search" placeholder="🔍 タイトル・メモ・場所・曲で検索" value="${esc(query)}" id="q" enterkeyhint="search">
     <div id="listBody">${listBody()}</div>`;
 }
 function listBody(){
   const q = query.trim().toLowerCase();
-  const list = sorted().filter(m => !q || [m.title,m.note,m.place].join(" ").toLowerCase().includes(q));
+  const list = sorted().filter(m => !q || [m.title,m.note,m.place,...(m.songs||[]).map(songLabel)].join(" ").toLowerCase().includes(q));
   if (!list.length) return `<div class="empty"><div class="big">📖</div>${q?"見つかりませんでした":"まだ思い出がありません<br>右下の ＋ から追加しよう"}</div>`;
   let h = q ? `<div class="muted" style="margin:0 4px 4px">${list.length}件見つかりました</div>` : "", cur = "";
   for (const m of list){
@@ -913,7 +932,7 @@ function closeSheet(){
   $("#sheet").classList.remove("open");
   setTimeout(()=>{ $("#sheetBg").style.display="none"; }, 250);
 }
-$("#sheetBg").onclick = closeSheet;
+$("#sheetBg").onclick = () => { stopPreview(); closeSheet(); };
 
 let draft = null;
 function openEditor(m, prefill=null, wishId=null){
@@ -925,10 +944,12 @@ function openEditor(m, prefill=null, wishId=null){
     <label>タイトル</label><input id="e_title" value="${esc(draft.title)}" placeholder="例：初めての水族館">
     <label>写真</label><div class="photos-edit" id="e_photos"></div>
     <label>場所</label><div class="placebox"><input id="e_place" value="${esc(draft.place)}" placeholder="例：江ノ島"><button id="pickPlace">📍 地図</button></div>
+    <label>曲</label><div id="e_songs"></div><button class="btn ghost small" id="addSong" style="margin-top:4px">🎵 曲をつける</button>
     <label>気分</label><div class="mood" id="e_mood">${MOODS.map(x=>`<button data-m="${x}" class="${draft.mood===x?"on":""}">${x}</button>`).join("")}</div>
     <label>メモ</label><textarea id="e_note" placeholder="その日あったこと、話したこと、覚えておきたいこと…">${esc(draft.note)}</textarea>
     <div style="height:16px"></div><button class="btn" id="saveEd2">保存</button>`);
-  renderDraftPhotos(); updatePlaceBtn();
+  renderDraftPhotos(); updatePlaceBtn(); renderDraftSongs();
+  $("#addSong").onclick = () => openSongPicker(song => { draft.songs = [...(draft.songs||[]), song]; renderDraftSongs(); toast("曲をつけました 🎵"); });
   $("#cancelEd").onclick = () => { pendingWish = null; closeSheet(); };
   $("#saveEd").onclick = $("#saveEd2").onclick = saveDraft;
   $("#pickPlace").onclick = () => {
@@ -939,6 +960,12 @@ function openEditor(m, prefill=null, wishId=null){
     draft.mood = draft.mood===b.dataset.m ? "" : b.dataset.m;
     $("#e_mood").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.m===draft.mood));
   });
+}
+function renderDraftSongs(){
+  const box = $("#e_songs"); const ss = draft.songs || [];
+  box.innerHTML = ss.map((s,i)=>`<div class="song">${songThumb(s)}<div class="info"><div class="st">${esc(s.title)}</div>
+    <div class="sa">${esc(s.artist || (s.kind==="spotify"?"Spotify":"Apple Music"))}</div></div><button class="x" data-rs="${i}" aria-label="外す">✕</button></div>`).join("");
+  box.querySelectorAll("[data-rs]").forEach(b => b.onclick = () => { draft.songs.splice(Number(b.dataset.rs),1); renderDraftSongs(); });
 }
 function renderDraftPhotos(){
   const box = $("#e_photos");
@@ -983,11 +1010,13 @@ function openDetail(id){
       ${settings.start && m.date>=settings.start?`<span class="chip">付き合って${daysBetween(parse(settings.start),parse(m.date))+1}日目</span>`:""}
       ${carousel(m.photos||[])}
       <div class="note">${esc(m.note||"")}</div>
+      ${songPlayers(m.songs)}
       <div style="height:28px"></div>
       <button class="btn danger" id="delDt">この思い出を削除</button>
     </div>`);
-  $("#closeDt").onclick = closeSheet;
-  $("#editDt").onclick = () => { closeSheet(); setTimeout(()=>openEditor(m), 260); };
+  $("#closeDt").onclick = () => { stopPreview(); closeSheet(); };
+  $("#sheet").querySelectorAll("[data-pv]").forEach(b => b.onclick = () => { const i = Number(b.dataset.pv); togglePreview(b, m.songs[i].preview, $("#sbar"+i)); });
+  $("#editDt").onclick = () => { stopPreview(); closeSheet(); setTimeout(()=>openEditor(m), 260); };
   const dp = $("#dtPlace");
   if (dp && m.lat!=null) dp.onclick = () => { focusMemId = m.id; closeSheet(); setTab("map"); };
   $("#delDt").onclick = async () => {
@@ -1075,6 +1104,134 @@ function openMedEditor(id){
     if (!confirm("このお薬を削除しますか？")) return;
     settings.meds = settings.meds.filter(m=>m.id!==d.id); await KV.set("settings", settings); closeSheet(); render();
   };
+}
+
+/* ========== 思い出の曲 ==========
+   ・Spotify / Apple Music の共有リンク → 埋め込みプレイヤー
+   ・iTunes Search API（キー不要）で曲を検索 → ジャケット・30秒試聴・Apple Musicで開く */
+function jsonp(url){
+  return new Promise((res, rej) => {
+    const cb = "__cb" + uid(), sc = document.createElement("script");
+    const done = () => { clearTimeout(t); delete window[cb]; sc.remove(); };
+    const t = setTimeout(() => { done(); rej(new Error("タイムアウトしました")); }, 12000);
+    window[cb] = d => { done(); res(d); };
+    sc.onerror = () => { done(); rej(new Error("通信できませんでした")); };
+    sc.src = url + (url.includes("?") ? "&" : "?") + "callback=" + cb;
+    document.head.appendChild(sc);
+  });
+}
+const bigArt = u => u ? u.replace(/\/\d+x\d+bb\./, "/600x600bb.") : "";
+function fromItunes(r){
+  return { kind:"itunes", id:String(r.trackId||r.collectionId), title:r.trackName||r.collectionName||"", artist:r.artistName||"",
+    art:bigArt(r.artworkUrl100||r.artworkUrl60), preview:r.previewUrl||"", url:r.trackViewUrl||r.collectionViewUrl||"" };
+}
+async function searchSongs(q){
+  const d = await jsonp(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=JP&lang=ja_jp&media=music&entity=song&limit=25`);
+  return (d.results||[]).filter(r=>r.trackId).map(fromItunes);
+}
+/* 共有リンクを読む */
+function parseMusicLink(text){
+  const m1 = text.match(/https?:\/\/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist|episode)\/([A-Za-z0-9]+)/);
+  if (m1) return { kind:"spotify", type:m1[1], id:m1[2], url:`https://open.spotify.com/${m1[1]}/${m1[2]}`, embed:`https://open.spotify.com/embed/${m1[1]}/${m1[2]}` };
+  const m2 = text.match(/https?:\/\/(?:geo\.)?music\.apple\.com\/([a-z]{2})\/(album|song|playlist)\/([^?\s#]*?)\/?((?:pl\.)?[\w.-]+)(?:\?([^\s#]*))?(?=\s|$|#)/);
+  if (m2){
+    const qs = new URLSearchParams(m2[5]||""), trackId = qs.get("i") || (m2[2]==="song" ? m2[4] : "");
+    const path = `${m2[1]}/${m2[2]}/${m2[3] ? m2[3]+"/" : ""}${m2[4]}${trackId && m2[2]==="album" ? "?i="+trackId : ""}`;
+    return { kind:"apple", type:trackId?"song":m2[2], id:trackId || m2[4], country:m2[1], url:`https://music.apple.com/${path}`, embed:`https://embed.music.apple.com/${path}` };
+  }
+  if (/spotify\.link|spoti\.fi/.test(text)) return { error:"短縮リンクは読めません。Spotifyで「共有」→「リンクをコピー」したあと、Safariで一度開いて表示されたopen.spotify.comのURLを貼ってね" };
+  return null;
+}
+async function enrichLink(song){
+  try {
+    if (song.kind==="apple" && /^\d+$/.test(song.id)){
+      const d = await jsonp(`https://itunes.apple.com/lookup?id=${song.id}&country=${song.country||"JP"}&lang=ja_jp`);
+      const r = (d.results||[])[0];
+      if (r) { const it = fromItunes(r); Object.assign(song, {title:it.title, artist:it.artist, art:it.art, preview:it.preview}); }
+    } else if (song.kind==="spotify"){
+      const r = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(song.url)}`);
+      if (r.ok){ const j = await r.json(); song.title = j.title || ""; song.art = j.thumbnail_url || ""; }
+    }
+  } catch(_) { /* 取れなくても埋め込みプレイヤーに曲名が出るので大丈夫 */ }
+  if (!song.title) song.title = song.kind==="spotify" ? "Spotifyの曲" : "Apple Musicの曲";
+  return song;
+}
+const songLabel = s => s.title + (s.artist ? " / " + s.artist : "");
+/* 30秒試聴（同時に鳴るのは1曲だけ） */
+const audio = new Audio(); let audioBtn = null, audioBar = null;
+audio.addEventListener("timeupdate", () => { if (audioBar && audio.duration) audioBar.style.width = (audio.currentTime/audio.duration*100)+"%"; });
+audio.addEventListener("ended", stopPreview);
+function stopPreview(){ audio.pause(); if (audioBtn) audioBtn.textContent = audioBtn.dataset.label || "▶"; if (audioBar) audioBar.style.width = "0"; audioBtn = audioBar = null; }
+function togglePreview(btn, url, bar){
+  if (audioBtn === btn){ stopPreview(); return; }
+  stopPreview();
+  if (!url) return toast("この曲は試聴できません");
+  btn.dataset.label = btn.dataset.label || btn.textContent;
+  btn.textContent = "❚❚"; audioBtn = btn; audioBar = bar || null;
+  audio.src = url; audio.play().catch(() => { if (audioBtn === btn) stopPreview(); toast("再生できませんでした（通信を確認してね）"); });
+}
+function songThumb(s){ return s.art ? `<img class="art" src="${esc(s.art)}" alt="" loading="lazy">` : `<div class="art">${s.kind==="spotify"?"🟢":"🎵"}</div>`; }
+/* 思い出の画面に出すプレイヤー */
+function songPlayers(songs){
+  if (!songs?.length) return "";
+  return `<div style="margin-top:18px"><b>🎵 この日の曲</b>${songs.map((s,i) => {
+    if (s.kind==="spotify") return `<iframe class="embed" src="${esc(s.embed)}?utm_source=generator" height="${s.type==="track"?152:352}" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" title="Spotify"></iframe>`;
+    if (s.kind==="apple") return `<iframe class="embed" src="${esc(s.embed)}" height="${s.type==="song"?175:450}" allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" loading="lazy" title="Apple Music"></iframe>`;
+    return `<div class="songcard"><div class="big">${s.art?`<img src="${esc(s.art)}" alt="">`:`<div class="art">🎵</div>`}
+      <div style="min-width:0"><div style="font-weight:700;font-size:17px">${esc(s.title)}</div><div class="muted">${esc(s.artist)}</div></div></div>
+      <div class="prog"><i id="sbar${i}"></i></div>
+      <div class="links">${s.preview?`<button class="pv" data-pv="${i}">▶ 30秒試聴</button>`:""}<a href="${esc(s.url)}" target="_blank" rel="noopener">Apple Musicで開く</a></div></div>`;
+  }).join("")}</div>`;
+}
+/* 曲をえらぶ画面（検索 / リンク） */
+function openSongPicker(onAdd){
+  const s2 = $("#sheet2"); let mode = "search", results = [], linkSong = null;
+  const paint = () => {
+    s2.innerHTML = `<div class="sheet-head"><button id="spClose">閉じる</button><b>曲をつける</b><span style="width:40px"></span></div>
+      <div class="seg"><button data-m="search" class="${mode==="search"?"on":""}">🔍 曲名で検索</button><button data-m="link" class="${mode==="link"?"on":""}">🔗 リンクを貼る</button></div>
+      <div id="spBody" style="margin-top:12px"></div>`;
+    s2.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { stopPreview(); mode = b.dataset.m; paint(); });
+    $("#spClose").onclick = close;
+    const body = $("#spBody");
+    if (mode==="search"){
+      body.innerHTML = `<div class="placebox"><input id="spQ" type="search" placeholder="曲名・アーティスト名" enterkeyhint="search"><button id="spGo">検索</button></div>
+        <div class="card" id="spRes" style="margin-top:12px;${results.length?"":"display:none"}"></div>
+        <p class="muted">Apple Musicの曲から探せます。▶で30秒だけ試聴できます。</p>`;
+      const run = async () => {
+        const q = $("#spQ").value.trim(); if (!q) return;
+        const box = $("#spRes"); box.style.display = ""; box.innerHTML = `<div class="muted">検索中…</div>`;
+        try { results = await searchSongs(q); drawRes(); }
+        catch(err){ box.innerHTML = `<div class="muted">${esc(err.message)}。通信を確認してね</div>`; }
+      };
+      const drawRes = () => {
+        const box = $("#spRes");
+        box.innerHTML = results.length ? results.map((r,i)=>`<div class="song">${songThumb(r)}<div class="info"><div class="st">${esc(r.title)}</div><div class="sa">${esc(r.artist)}</div></div>
+          ${r.preview?`<button class="play" data-p="${i}" aria-label="試聴">▶</button>`:""}<button class="add" data-a="${i}">つける</button></div>`).join("") : `<div class="muted">見つかりませんでした</div>`;
+        box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => togglePreview(b, results[Number(b.dataset.p)].preview));
+        box.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { onAdd(results[Number(b.dataset.a)]); close(); });
+      };
+      $("#spGo").onclick = run;
+      $("#spQ").onkeydown = e => { if (e.key==="Enter" && !e.isComposing){ e.preventDefault(); run(); } };
+      if (results.length) drawRes();
+    } else {
+      body.innerHTML = `<textarea id="spL" style="min-height:80px" placeholder="SpotifyやApple Musicの「共有」→「リンクをコピー」したURLを貼りつけ"></textarea>
+        <div id="spPrev"></div>
+        <p class="muted">Spotify：曲の「…」→「共有」→「リンクをコピー」<br>Apple Music：曲の「…」→「共有」→「リンクをコピー」</p>`;
+      const check = async () => {
+        const v = $("#spL").value.trim(), pv = $("#spPrev");
+        if (!v){ pv.innerHTML = ""; return; }
+        const s = parseMusicLink(v);
+        if (!s){ pv.innerHTML = `<p class="muted">SpotifyかApple Musicのリンクを貼ってね</p>`; return; }
+        if (s.error){ pv.innerHTML = `<p class="muted">${esc(s.error)}</p>`; return; }
+        linkSong = s;
+        pv.innerHTML = songPlayers([s]).replace(`<b>🎵 この日の曲</b>`,"") + `<div style="height:12px"></div><button class="btn" id="spAddL">この曲をつける</button>`;
+        $("#spAddL").onclick = async () => { $("#spAddL").textContent = "読み込み中…"; onAdd(await enrichLink(linkSong)); close(); };
+      };
+      $("#spL").addEventListener("input", check);
+    }
+  };
+  const close = () => { stopPreview(); s2.classList.remove("open"); setTimeout(()=>{ if (!s2.classList.contains("open")) s2.innerHTML = ""; }, 260); };
+  paint(); s2.scrollTop = 0; requestAnimationFrame(()=>s2.classList.add("open"));
 }
 
 /* ========== ふたりでやりたいこと ========== */
