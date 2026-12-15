@@ -282,6 +282,7 @@ nav button.on{color:var(--accent);font-weight:600}
 .mood{display:flex;gap:6px;flex-wrap:wrap}
 .mood button{font-size:24px;padding:4px 8px;border-radius:10px;border:1px solid transparent}
 .mood button.on{background:var(--accent-soft);border-color:var(--accent)}
+.row2{display:flex;gap:8px}.row2>*{flex:1}
 .placebox{display:flex;gap:8px}
 .placebox input{flex:1}
 .placebox button{flex:0 0 auto;background:var(--accent-soft);color:var(--accent);border-radius:12px;padding:0 12px;font-weight:600;font-size:14px}
@@ -356,10 +357,9 @@ function markChanged(){ lastChange = Date.now(); KV.set("lastChange", lastChange
    削除は「deleted: true」の印（墓標）を残すので、相手の端末にも削除を伝えられる。 */
 const Sync = {
   pending: 0,
-  async log(store, id, op){ try { await tx("outbox","readwrite", s => { s.add({store, id, op, at:Date.now(), by:settings.role||""}); }); Sync.pending++; } catch(_){} },
+  async log(store, id, op){ try { await tx("outbox","readwrite", s => { s.add({store, id, op, at:Date.now(), by:settings.role||""}); }); Sync.pending++; if (typeof Cloud!=="undefined") Cloud.schedule(); } catch(_){} },
   async count(){ try { Sync.pending = await tx("outbox","readonly", s => reqP(s.count())); } catch(_){} return Sync.pending; },
-  async push(){ /* TODO(クラウド連携)：outbox の中身をサーバーへ送って、送れたものを消す */ },
-  async pull(){ /* TODO(クラウド連携)：相手の変更を受け取り、updatedAt が新しい方を残して保存する */ },
+  // 送受信の本体は下の Cloud（Firebase）にある
 };
 const store = name => ({
   all: async () => (await tx(name,"readonly", s => reqP(s.getAll()))).filter(r => !r.deleted),
@@ -607,7 +607,7 @@ function render(){
 function renderHome(){
   let h = "";
   const standalone = window.navigator.standalone || matchMedia("(display-mode: standalone)").matches;
-  if (!standalone) h += `<div class="hint">📱 Safariの共有ボタン →「ホーム画面に追加」で、アプリのように使えます。<br>データはこのiPhoneの中だけに保存されます。</div>`;
+  if (!standalone) h += `<div class="hint">📱 Safariの共有ボタン →「ホーム画面に追加」で、アプリのように使えます。<br>${Cloud.connected() ? "ホーム画面のアプリとSafariでは保存場所が別なので、ホーム画面から使ってね。" : "データはこのiPhoneの中に保存されます。"}</div>`;
   if (!settings.start){
     h += `<div class="card hero"><div class="big" style="font-size:44px">💞</div>
       <p>まずは付き合い始めた日を登録しよう</p>
@@ -684,6 +684,12 @@ function todayHealthRow(r, size=34){
 /* 相手からの新着（曲・声かけ） */
 function homeNews(){
   let h = "";
+  if (Cloud.incoming.length){
+    const r = Cloud.incoming[0];
+    h += `<div class="card backup-due" data-go="settings" style="cursor:pointer"><div style="display:flex;gap:12px;align-items:center"><span style="font-size:30px">📩</span>
+      <div style="min-width:0;flex:1"><div style="font-weight:700">${esc(r.from.name)}（@${esc(r.from.handle)}）からつながる申請が届いています</div>
+      <div class="muted">設定で承認できます</div></div><span class="muted">›</span></div></div>`;
+  }
   const nn = nudges.filter(n => n.to===ME() && n.createdAt > (settings.seenNudgesAt||0));
   if (nn.length){
     const last = nn.sort((a,b)=>b.createdAt-a.createdAt)[0];
@@ -825,10 +831,9 @@ function renderSettings(){
   let h = `<div class="card"><b>👤 アカウント</b>
     <div class="ann first"><div class="left"><div class="t">${roleIcon(ME())} ${esc(nameOf(ME()))}（${roleLabel(ME())}）</div>
       <div class="muted">相手：${roleIcon(PARTNER())} ${esc(nameOf(PARTNER()))}（${roleLabel(PARTNER())}）</div></div></div>
-    <div class="ann"><div class="left"><div class="t">☁️ クラウド連携</div><div class="muted">準備中 ・ 送信待ちの変更 ${Sync.pending}件</div></div></div>
-    <p class="muted" style="margin:6px 0 10px">クラウド連携を入れると、相手のiPhoneと日記・やりたいこと・曲・体調・声かけがつながります。それまでは、このiPhoneの中だけで動きます。</p>
-    <button class="btn ghost" id="switchRole">${roleIcon(PARTNER())} ${esc(nameOf(PARTNER()))}の画面を見てみる</button>
-    <p class="muted" style="margin:6px 0 0;font-size:12px">相手側からどう見えるか確認するための切り替えです。いつでも戻せます。</p></div>`;
+    ${cloudCard()}
+    ${Cloud.connected() ? "" : `<div style="height:10px"></div><button class="btn ghost" id="switchRole">${roleIcon(PARTNER())} ${esc(nameOf(PARTNER()))}の画面を見てみる</button>
+    <p class="muted" style="margin:6px 0 0;font-size:12px">相手側からどう見えるか確認するための切り替えです。いつでも戻せます。</p>`}</div>`;
   h += `<div class="card"><b>ふたりのこと</b>
     <div class="row"><div><label>彼氏の名前</label><input id="s_him" value="${esc(s.names?.him)}" placeholder="名前を入力"></div>
     <div><label>彼女の名前</label><input id="s_her" value="${esc(s.names?.her)}" placeholder="名前を入力"></div></div>
@@ -1060,7 +1065,8 @@ function bindView(){
       if (!confirm("この記念日を削除しますか？")) return;
       settings.custom.splice(Number(b.dataset.delcustom),1); await KV.set("settings", settings); render();
     });
-    $("#switchRole").onclick = async () => {
+    bindCloud(v);
+    if ($("#switchRole")) $("#switchRole").onclick = async () => {
       settings.role = PARTNER(); await saveSettings(); render(); toast(`${nameOf(ME())}の画面にしました`);
     };
     $("#exportBtn").onclick = exportData;
@@ -1312,12 +1318,12 @@ function openNudge(to, medName=""){
   s2.innerHTML = `<div class="sheet-head"><button id="ngClose">閉じる</button><b>${esc(nameOf(to))}に声かけ</b><span style="width:40px"></span></div>
     <div class="chips">${presets.map((t,i)=>`<button data-np="${i}">${esc(t)}</button>`).join("")}</div>
     <label>自分の言葉で</label><div class="placebox"><input id="ngText" placeholder="ひとこと" enterkeyhint="send"><button id="ngSend">送る</button></div>
-    <p class="muted">クラウド連携までは「送信待ち」として保存され、連携後に${esc(nameOf(to))}のiPhoneへ届きます。</p>`;
+    <p class="muted">${Cloud.connected() ? `${esc(nameOf(to))}のiPhoneに届きます（アプリを開いたときに表示されます）。` : `相手とつながるまでは「送信待ち」として保存され、つながったあとに${esc(nameOf(to))}のiPhoneへ届きます。`}</p>`;
   const close = () => s2.classList.remove("open");
   const send = async text => {
     if (!text) return toast("ひとこと入れてね");
     const n = stamp({id:uid(), from:ME(), to, text, kind: medName ? "med" : "msg"});
-    nudges.push(n); await Nudge.put(n); close(); render(); toast("送信待ちに入れました（連携後に届きます）");
+    nudges.push(n); await Nudge.put(n); close(); render(); toast(Cloud.connected() ? "送りました" : "送信待ちに入れました（つながったあとに届きます）");
   };
   s2.querySelectorAll("[data-np]").forEach(b => b.onclick = () => send(presets[Number(b.dataset.np)]));
   $("#ngSend").onclick = () => send($("#ngText").value.trim());
@@ -1885,6 +1891,545 @@ function showOnboarding(){
   };
 }
 
+/* ========== クラウド（Firebase ＋ エンドツーエンド暗号化） ==========
+   ・ログインはメール＋パスワード（Firebase Authentication）
+   ・日記や写真などの中身は、すべてこの端末で暗号化してから送る（AES-GCM）。サーバーには読めない
+   ・ふたりの鍵は、IDで申請→承認のときに公開鍵どうし（ECDH）で受け渡す
+   ・自分の秘密鍵はパスワードから作った鍵で包んで保存（機種変更しても同じパスワードで開ける） */
+// Firebaseの設定（公開してよい値）。未設定のあいだはクラウド機能は「準備中」と表示される
+const FB_CONFIG = { apiKey:"AIzaSyDadpQG3lKJUG2GqClwWT-fMn9OhDb2asg", projectId:"omoide-50e9d" };
+const Cloud = (() => {
+  const qs = new URLSearchParams(location.search);
+  const emu = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? qs.get("emu") : null;   // テスト用：ローカルのエミュレーター
+  const cfg = emu ? {apiKey:"demo-key", projectId:"demo-omoide"} : FB_CONFIG;
+  const AUTH = emu ? `http://${emu}:9099/identitytoolkit.googleapis.com/v1` : "https://identitytoolkit.googleapis.com/v1";
+  const TOKEN = emu ? `http://${emu}:9099/securetoken.googleapis.com/v1` : "https://securetoken.googleapis.com/v1";
+  const ROOT = cfg ? `projects/${cfg.projectId}/databases/(default)/documents` : "";
+  const FS = cfg ? (emu ? `http://${emu}:8080` : "https://firestore.googleapis.com") + "/v1/" + ROOT : "";
+  const SYNC_STORES = ["memories","health2","wishes","favs","reactions","nudges"];
+  const te = new TextEncoder(), td = new TextDecoder();
+
+  /* ---- 状態（この端末だけに保存） ---- */
+  let st = {};            // {uid, email, idToken, refreshToken, exp, handle, name, pub, cid, couple, partner, lastPull, lastSync, kvU}
+  let keys = null;        // {priv, pub}（JWK）
+  let room = null;        // {aes, hmac}
+  let pendingPw = "";     // ID登録が終わるまでだけメモリに持つ
+  let incoming = [];      // 届いている申請
+  let busy = false, lastError = "", timer = 0, pushT = 0;
+  const save = () => KV.set("cloud", st);
+
+  /* ---- 暗号 ---- */
+  const b64 = buf => { const u = new Uint8Array(buf); let s = ""; for (let i=0;i<u.length;i+=0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i+0x8000)); return btoa(s); };
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2,"0")).join("");
+  const sha = async s => hex(await crypto.subtle.digest("SHA-256", typeof s==="string" ? te.encode(s) : s));
+  async function aesEnc(key, bytes){
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    return b64(iv) + "." + b64(await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, bytes));
+  }
+  async function aesDec(key, str){
+    const [iv, ct] = str.split(".");
+    return new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64(iv)}, key, unb64(ct)));
+  }
+  async function pwKey(pw, salt){
+    const base = await crypto.subtle.importKey("raw", te.encode(pw), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({name:"PBKDF2", salt:unb64(salt), iterations:310000, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+  }
+  async function newPair(){
+    const kp = await crypto.subtle.generateKey({name:"ECDH", namedCurve:"P-256"}, true, ["deriveKey"]);
+    return {priv: await crypto.subtle.exportKey("jwk", kp.privateKey), pub: await crypto.subtle.exportKey("jwk", kp.publicKey)};
+  }
+  async function shared(privJwk, pubJwk){
+    const priv = await crypto.subtle.importKey("jwk", privJwk, {name:"ECDH", namedCurve:"P-256"}, false, ["deriveKey"]);
+    const pub = await crypto.subtle.importKey("jwk", {kty:"EC", crv:"P-256", x:pubJwk.x, y:pubJwk.y}, {name:"ECDH", namedCurve:"P-256"}, false, []);
+    return crypto.subtle.deriveKey({name:"ECDH", public:pub}, priv, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+  }
+  async function roomFrom(raw){
+    return { aes: await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt","decrypt"]),
+             hmac: await crypto.subtle.importKey("raw", raw, {name:"HMAC", hash:"SHA-256"}, false, ["sign"]) };
+  }
+  // ドキュメントのIDも鍵から作る（日付などの手がかりをサーバーに残さない）
+  const hid = async s => hex(await crypto.subtle.sign("HMAC", room.hmac, te.encode(s))).slice(0, 40);
+  // 安全確認コード：ふたりの公開鍵から作る6桁。両方の画面で同じなら、途中で鍵がすり替えられていない
+  async function safety(pubA, pubB){
+    const [a, b] = [pubA.x + pubA.y, pubB.x + pubB.y].sort();
+    const h = new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(a + "|" + b)));
+    const n = ((h[0] << 16) | (h[1] << 8) | h[2]) % 1000000;
+    return String(n).padStart(6, "0").replace(/^(\d{3})/, "$1 ");
+  }
+
+  /* ---- Firestore の値の変換 ---- */
+  const enc = v => v==null ? {nullValue:null} : typeof v==="string" ? {stringValue:v} : typeof v==="boolean" ? {booleanValue:v}
+    : typeof v==="number" ? (Number.isInteger(v) ? {integerValue:String(v)} : {doubleValue:v})
+    : Array.isArray(v) ? {arrayValue:{values:v.map(enc)}} : {mapValue:{fields:encF(v)}};
+  const encF = o => Object.fromEntries(Object.entries(o).map(([k,v]) => [k, enc(v)]));
+  const dec = v => "stringValue" in v ? v.stringValue : "integerValue" in v ? Number(v.integerValue) : "doubleValue" in v ? v.doubleValue
+    : "booleanValue" in v ? v.booleanValue : "timestampValue" in v ? v.timestampValue
+    : "arrayValue" in v ? (v.arrayValue.values||[]).map(dec) : "mapValue" in v ? decF(v.mapValue.fields||{}) : null;
+  const decF = f => Object.fromEntries(Object.entries(f||{}).map(([k,v]) => [k, dec(v)]));
+
+  /* ---- 通信 ---- */
+  const MSG = {
+    EMAIL_EXISTS:"このメールアドレスはもう登録されています。ログインしてね", EMAIL_NOT_FOUND:"メールアドレスかパスワードが違います",
+    INVALID_PASSWORD:"メールアドレスかパスワードが違います", INVALID_LOGIN_CREDENTIALS:"メールアドレスかパスワードが違います",
+    INVALID_EMAIL:"メールアドレスの形が正しくありません", MISSING_PASSWORD:"パスワードを入れてね",
+    TOO_MANY_ATTEMPTS_TRY_LATER:"何度も失敗したので、少し時間をおいてね", USER_DISABLED:"このアカウントは使えません",
+    PERMISSION_DENIED:"この操作は許可されていません（Firestoreのルールが未設定かもしれません）",
+    PASSWORD_LOGIN_DISABLED:"Firebaseで「メール/パスワード」のログインがまだ有効になっていません", OPERATION_NOT_ALLOWED:"Firebaseで「メール/パスワード」のログインがまだ有効になっていません", ALREADY_EXISTS:"すでにあります",
+  };
+  function err(j, status){
+    const raw = String(j?.error?.message || j?.error?.status || status || "");
+    const code = raw.split(/[ :]/)[0];
+    const e = new Error(MSG[code] || (code.startsWith("WEAK_PASSWORD") ? "パスワードは8文字以上にしてね" : "通信できませんでした（" + raw.slice(0, 80) + "）"));
+    e.code = code; e.status = status; return e;
+  }
+  async function http(url, body, method, auth=true){
+    const h = {"Content-Type":"application/json"};
+    if (auth) h.Authorization = "Bearer " + await token();
+    let r;
+    try { r = await fetch(url, {method: method || (body ? "POST" : "GET"), headers:h, body: body ? JSON.stringify(body) : undefined}); }
+    catch(_){ throw new Error("通信できませんでした。電波のよいところでもう一度試してね"); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw err(j, r.status);
+    return j;
+  }
+  async function token(){
+    if (st.idToken && st.exp - 60000 > Date.now()) return st.idToken;
+    if (!st.refreshToken) throw new Error("ログインしてね");
+    const j = await http(`${TOKEN}/token?key=${cfg.apiKey}`, {grant_type:"refresh_token", refresh_token:st.refreshToken}, "POST", false);
+    st.idToken = j.id_token; st.refreshToken = j.refresh_token; st.exp = Date.now() + Number(j.expires_in)*1000; await save();
+    return st.idToken;
+  }
+  const name = p => `${ROOT}/${p}`;
+  async function getDoc(p){
+    try { const j = await http(`${FS}/${p}`); return {...decF(j.fields), _name:j.name}; }
+    catch(e){ if (e.status===404) return null; throw e; }
+  }
+  const commit = writes => http(`${FS}:commit`, {writes});
+  const setW = (p, data, opts={}) => ({update:{name:name(p), fields:encF(data)}, ...(opts.mask ? {updateMask:{fieldPaths:opts.mask}} : {}),
+    ...(opts.create ? {currentDocument:{exists:false}} : {}), ...(opts.serverTime ? {updateTransforms:[{fieldPath:opts.serverTime, setToServerValue:"REQUEST_TIME"}]} : {})});
+  async function query(parent, sq){
+    const rows = await http(`${FS}${parent ? "/" + parent : ""}:runQuery`, {structuredQuery:sq});
+    return rows.filter(r => r.document).map(r => ({...decF(r.document.fields), _name:r.document.name}));
+  }
+
+  /* ---- アカウント ---- */
+  async function signIn(path, email, pw){
+    const j = await http(`${AUTH}/accounts:${path}?key=${cfg.apiKey}`, {email, password:pw, returnSecureToken:true}, "POST", false);
+    st = {uid:j.localId, email:j.email, idToken:j.idToken, refreshToken:j.refreshToken, exp:Date.now() + Number(j.expiresIn)*1000, kvU:{}};
+    await save();
+  }
+  async function signUp(email, pw, handle, displayName){
+    if (pw.length < 8) throw new Error("パスワードは8文字以上にしてね");
+    checkHandle(handle);
+    await signIn("signUp", email, pw);
+    pendingPw = pw;
+    await setHandle(handle, displayName);
+  }
+  function checkHandle(h){ if (!/^[a-z0-9_]{4,20}$/.test(h)) throw new Error("IDは半角の英小文字・数字・_（アンダーバー）で4〜20文字にしてね"); }
+  async function setHandle(handle, displayName){
+    checkHandle(handle);
+    if (!pendingPw) throw new Error("もう一度ログインしてね");
+    displayName = (displayName || "").trim() || handle;
+    if (!keys) keys = await newPair();
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    const encPriv = await aesEnc(await pwKey(pendingPw, salt), te.encode(JSON.stringify(keys.priv)));
+    const pub = JSON.stringify({x:keys.pub.x, y:keys.pub.y});
+    try {
+      await commit([ setW(`handles/${handle}`, {uid:st.uid, name:displayName, pub}, {create:true}),
+                     setW(`users/${st.uid}`, {handle, name:displayName, pub, encPriv, salt, cid:""}) ]);
+    } catch(e){
+      if (e.status===409 || e.code==="ALREADY_EXISTS" || e.status===403 || e.code==="FAILED_PRECONDITION") throw new Error(`「${handle}」はもう使われています。別のIDにしてね`);
+      throw e;
+    }
+    st.handle = handle; st.name = displayName; st.pub = pub; st.cid = ""; pendingPw = "";
+    await KV.set("cloudKeys", keys); await save();
+  }
+  async function login(email, pw){
+    await signIn("signInWithPassword", email, pw);
+    const u = await getDoc(`users/${st.uid}`);
+    if (!u){ pendingPw = pw; keys = null; return "needHandle"; }   // 登録の途中で止まっていた
+    try { keys = {priv: JSON.parse(td.decode(await aesDec(await pwKey(pw, u.salt), u.encPriv))), pub: {kty:"EC", crv:"P-256", ...JSON.parse(u.pub)}}; }
+    catch(_){ throw new Error("鍵を開けませんでした（パスワードを再設定した場合は、以前のパスワードが必要です）"); }
+    await KV.set("cloudKeys", keys);
+    Object.assign(st, {handle:u.handle, name:u.name, pub:u.pub, cid:u.cid || "", lastPull:"", kvU:{}});
+    await save();
+    st.needEnqueue = true; await save();   // 最初の受信のあとで、この端末にある分も送る
+    return "ok";
+  }
+  async function logout(){
+    clearInterval(timer); st = {}; keys = null; room = null; incoming = []; await save(); await KV.set("cloudKeys", null);
+  }
+
+  /* ---- 相手を探す・申請・承認 ---- */
+  async function find(handle){
+    handle = handle.trim().replace(/^@/, "").toLowerCase();
+    checkHandle(handle);
+    if (handle === st.handle) throw new Error("それはあなたのIDです");
+    const h = await getDoc(`handles/${handle}`);
+    return h ? {handle, uid:h.uid, name:h.name, pub:JSON.parse(h.pub)} : null;
+  }
+  async function request(t){
+    if (st.cid) throw new Error("すでに申請中か、つながっています");
+    const raw = crypto.getRandomValues(new Uint8Array(32));
+    const wrapped = await aesEnc(await shared(keys.priv, t.pub), raw);
+    const cid = uid() + Math.random().toString(36).slice(2, 8);
+    const myPub = JSON.parse(st.pub);
+    await commit([
+      setW(`couples/${cid}`, {members:[st.uid], invited:t.uid, createdBy:st.uid, status:"pending", createdAt:Date.now(), wrapped,
+        from:{uid:st.uid, handle:st.handle, name:st.name, role:ME()}, to:{uid:t.uid, handle:t.handle, name:t.name},
+        pubs:{[st.uid]:JSON.stringify(myPub), [t.uid]:JSON.stringify({x:t.pub.x, y:t.pub.y})}}, {create:true}),
+      setW(`users/${st.uid}`, {cid}, {mask:["cid"]}),
+    ]);
+    st.cid = cid; st.couple = {status:"pending", to:t}; await save();
+  }
+  async function cancel(){
+    if (!st.cid) return;
+    await commit([{delete:name(`couples/${st.cid}`)}, setW(`users/${st.uid}`, {cid:""}, {mask:["cid"]})]);
+    st.cid = ""; st.couple = null; await save();
+  }
+  async function listIncoming(){
+    if (!st.handle) return (incoming = []);
+    const rows = await query("", {from:[{collectionId:"couples"}], where:{fieldFilter:{field:{fieldPath:"invited"}, op:"EQUAL", value:{stringValue:st.uid}}}, limit:20});
+    incoming = [];
+    for (const c of rows.filter(r => r.status==="pending")){
+      c.cid = c._name.split("/").pop();
+      try { c.code = await safety(JSON.parse(c.pubs[c.from.uid]), JSON.parse(st.pub)); } catch(_){ c.code = "—"; }
+      incoming.push(c);
+    }
+    return incoming;
+  }
+  async function accept(c){
+    if (st.cid) throw new Error("すでに申請中か、つながっています。先に取り消してね");
+    if (c.pubs[st.uid] !== st.pub) throw new Error("この申請は古い鍵あてのものです。相手にもう一度申請してもらってね");
+    const raw = await aesDec(await shared(keys.priv, JSON.parse(c.pubs[c.from.uid])), c.wrapped);   // 開けるか確かめてから承認
+    if (c.from.role === ME()){
+      const mine = c.from.role==="her" ? "him" : "her";
+      if (!confirm(`${c.from.name}さんも「${roleLabel(c.from.role)}」を選んでいます。\nあなたを「${roleLabel(mine)}」にしてつながりますか？`)) return false;
+      settings.role = mine; await saveSettings();
+    }
+    await commit([
+      setW(`couples/${c.cid}`, {members:[c.from.uid, st.uid], invited:"", status:"active", roles:{[c.from.uid]:c.from.role, [st.uid]:ME()}},
+        {mask:["members","invited","status","roles"]}),
+      setW(`users/${st.uid}`, {cid:c.cid}, {mask:["cid"]}),
+    ]);
+    st.cid = c.cid; room = await roomFrom(raw);
+    await becameConnected({uid:c.from.uid, handle:c.from.handle, name:c.from.name, role:c.from.role, pub:c.pubs[c.from.uid]});
+    incoming = incoming.filter(x => x.cid !== c.cid);
+    return true;
+  }
+  async function decline(c){
+    await commit([setW(`couples/${c.cid}`, {invited:"", status:"declined"}, {mask:["invited","status"]})]);
+    incoming = incoming.filter(x => x.cid !== c.cid);
+  }
+  async function unpair(){
+    if (!st.cid) return;
+    const c = await getDoc(`couples/${st.cid}`);
+    const w = [setW(`users/${st.uid}`, {cid:""}, {mask:["cid"]})];
+    if (c && c.members.includes(st.uid)) w.unshift(setW(`couples/${st.cid}`, {members:c.members.filter(m => m!==st.uid), status:"left"}, {mask:["members","status"]}));
+    await commit(w);
+    st.cid = ""; st.couple = null; st.partner = null; st.lastPull = ""; room = null; await save();
+  }
+  async function becameConnected(p){
+    st.partner = {uid:p.uid, handle:p.handle, name:p.name, role:p.role, pub:p.pub};
+    st.couple = {status:"active"}; st.lastPull = "";
+    if (!settings.names?.[PARTNER()]) { settings.names = {...settings.names, [PARTNER()]: p.name}; await saveSettings(); }
+    st.needEnqueue = true; await save();
+  }
+  // 申請の状態・つながりの状態を確かめる
+  async function refresh(){
+    if (!st.handle) return;
+    if (!st.cid){ await listIncoming(); return; }
+    const c = await getDoc(`couples/${st.cid}`);
+    if (!c || c.status==="declined" || c.status==="left" || !c.members.includes(st.uid)){
+      const was = st.couple?.status;
+      if (c && c.status==="declined" && c.members.length===1) await commit([{delete:name(`couples/${st.cid}`)}]).catch(()=>{});
+      await commit([setW(`users/${st.uid}`, {cid:""}, {mask:["cid"]})]).catch(()=>{});
+      st.cid = ""; st.couple = {status: c?.status==="declined" ? "declined" : c?.status==="left" ? "left" : "none", was}; st.partner = null; room = null; await save();
+      await listIncoming(); return;
+    }
+    if (c.status==="pending"){ st.couple = {status:"pending", to:c.to}; await save(); return; }
+    const other = c.members.find(m => m!==st.uid);
+    const info = c.from.uid===other ? c.from : c.to;
+    if (!room) room = await roomFrom(await aesDec(await shared(keys.priv, JSON.parse(c.pubs[other])), c.wrapped));
+    if (st.couple?.status !== "active" || !st.partner) await becameConnected({uid:other, handle:info.handle, name:info.name, role:c.roles?.[other] || (ME()==="her"?"him":"her"), pub:c.pubs[other]});
+  }
+  const connected = () => !!(st.cid && st.couple?.status==="active" && st.partner);
+
+  /* ---- 同期 ---- */
+  async function enqueueAll(){
+    for (const s of SYNC_STORES) for (const r of await tx(s, "readonly", x => reqP(x.getAll()))) await Sync.log(s, r.id, "put");
+    await Sync.log("kv", "settings.shared", "put"); await Sync.log("kv", "medlog", "put");
+  }
+  async function kvRecord(key, at){
+    if (key==="settings.shared") return {names:settings.names, birthdays:settings.birthdays, start:settings.start, custom:settings.custom, meds:settings.meds, updatedAt:at};
+    if (key==="medlog") return {medlog, updatedAt:at};
+    return null;
+  }
+  async function itemW(s, id, r){
+    const c = await aesEnc(room.aes, te.encode(JSON.stringify({s, id, r})));
+    if (c.length > 1000000) throw new Error("大きすぎて送れないデータがあります");
+    return {doc: setW(`couples/${st.cid}/items/${await hid("i:" + s + "/" + id)}`, {c, by:st.uid}, {serverTime:"t"}), size:c.length};
+  }
+  // 写真は別の場所に、暗号化して小分けにして保存（1件1MBまでの制限があるため）
+  async function packPhotos(rec, out, sent){
+    const refs = [];
+    for (const p of rec.photos || []){
+      if (typeof p !== "string" || !p.startsWith("data:")){ refs.push(p); continue; }
+      const h = await sha(p); refs.push("ph:" + h);
+      if (sent.has(h)) continue;
+      const c = await aesEnc(room.aes, te.encode(p)), base = await hid("b:" + h), n = Math.ceil(c.length / 700000);
+      for (let i=0;i<n;i++) out.push({doc: setW(`couples/${st.cid}/blobs/${base}_${i}`, {c:c.slice(i*700000, (i+1)*700000), n}), size:700000, blob:h});
+    }
+    return {...rec, photos:refs};
+  }
+  async function getPhoto(h){
+    const base = await hid("b:" + h);
+    const first = await getDoc(`couples/${st.cid}/blobs/${base}_0`);
+    if (!first) return null;
+    let c = first.c;
+    for (let i=1;i<first.n;i++) c += (await getDoc(`couples/${st.cid}/blobs/${base}_${i}`)).c;
+    return td.decode(await aesDec(room.aes, c));
+  }
+  async function push(){
+    const rows = await tx("outbox", "readonly", s => reqP(s.getAll()));
+    if (!rows.length) return 0;
+    const maxSeq = rows[rows.length-1].seq;
+    const last = new Map(); for (const r of rows) last.set(r.store + "/" + r.id, r);
+    const sent = new Set((await KV.get("cloudBlobs")) || []);
+    const out = [];
+    for (const r of last.values()){
+      let rec = r.store==="kv" ? await kvRecord(r.id, r.at) : SYNC_STORES.includes(r.store) ? await tx(r.store, "readonly", s => reqP(s.get(r.id))) : null;
+      if (!rec) continue;
+      if (r.store==="memories" && rec.photos?.length) rec = await packPhotos(rec, out, sent);
+      out.push(await itemW(r.store, r.id, rec));
+      if (r.store==="kv") st.kvU[r.id] = Math.max(st.kvU[r.id]||0, r.at);
+    }
+    // 写真の分を先に、まとめて送る（1回あたり約6MB・400件まで）
+    let batch = [], size = 0;
+    const flush = async () => { if (!batch.length) return; await commit(batch.map(b => b.doc)); batch.filter(b => b.blob).forEach(b => sent.add(b.blob)); batch = []; size = 0; };
+    for (const w of out){ if (batch.length >= 400 || size + w.size > 6000000) await flush(); batch.push(w); size += w.size; }
+    await flush();
+    await KV.set("cloudBlobs", [...sent]);
+    await tx("outbox", "readwrite", s => { s.delete(IDBKeyRange.upperBound(maxSeq)); });
+    await Sync.count(); await save();
+    return last.size;
+  }
+  async function pull(){
+    const pendingAt = {};
+    for (const r of await tx("outbox", "readonly", s => reqP(s.getAll()))) if (r.store==="kv") pendingAt[r.id] = Math.max(pendingAt[r.id]||0, r.at);
+    // 少し前から読み直す（同時に書かれた分の取りこぼしを防ぐ。古いものは無視される）
+    let since = st.lastPull ? new Date(new Date(st.lastPull).getTime() - 120000).toISOString() : "1970-01-01T00:00:00Z";
+    let changed = 0, newest = st.lastPull || "";
+    for (;;){
+      const rows = await query(`couples/${st.cid}`, {from:[{collectionId:"items"}],
+        where:{fieldFilter:{field:{fieldPath:"t"}, op:"GREATER_THAN", value:{timestampValue:since}}}, orderBy:[{field:{fieldPath:"t"}, direction:"ASCENDING"}], limit:200});
+      for (const d of rows){
+        since = d.t; if (!newest || d.t > newest) newest = d.t;
+        let m; try { m = JSON.parse(td.decode(await aesDec(room.aes, d.c))); } catch(_){ continue; }
+        if (await apply(m.s, m.id, m.r, pendingAt)) changed++;
+      }
+      if (rows.length < 200) break;
+    }
+    st.lastPull = newest; await save();
+    return changed;
+  }
+  const ts = r => r?.updatedAt || r?.createdAt || 0;
+  async function apply(s, id, r, pendingAt){
+    if (s==="kv"){
+      const older = ts(r) <= Math.max(st.kvU[id]||0, pendingAt[id]||0);
+      if (older && id!=="settings.shared") return false;
+      if (!older) st.kvU[id] = ts(r);
+      if (id==="settings.shared"){
+        const before = JSON.stringify(settings);
+        // 空の値で相手の入力を消さない（つながった直後に、まだ何も入れていない側で上書きしないため）
+        const empty = v => v==null || v==="" || (Array.isArray(v) && !v.length);
+        for (const k of ["names","birthdays","start","custom","meds"]){
+          const v = r[k]; if (v === undefined) continue;
+          // こちらに新しい未送信の変更があるときは、こちらで空の項目だけ埋める
+          if (k==="names" || k==="birthdays"){ const o = {...(settings[k]||{})}; for (const [kk, vv] of Object.entries(v||{})) if (!empty(vv) && (!older || empty(o[kk]))) o[kk] = vv; settings[k] = o; }
+          else if (older ? empty(settings[k]) && !empty(v) : (!empty(v) || empty(settings[k]))) settings[k] = v;
+        }
+        if (JSON.stringify(settings) === before) return false;
+        await KV.set("settings", settings); return true;
+      }
+      if (id==="medlog"){   // 服薬のチェックは足し合わせる
+        let ch = false;
+        for (const [day, v] of Object.entries(r.medlog||{})) for (const [k, t] of Object.entries(v||{})) if (!medlog[day]?.[k]){ (medlog[day] ||= {})[k] = t; ch = true; }
+        if (ch) await KV.set("medlog", medlog);
+        return ch;
+      }
+      return false;
+    }
+    if (!SYNC_STORES.includes(s)) return false;
+    const local = await tx(s, "readonly", x => reqP(x.get(id)));
+    if (local && ts(local) >= ts(r)) return false;
+    if (s==="memories" && r.photos?.length){
+      const have = new Map();
+      for (const p of local?.photos || []) if (typeof p==="string" && p.startsWith("data:")) have.set(await sha(p), p);
+      const photos = [];
+      for (const p of r.photos){
+        if (typeof p!=="string" || !p.startsWith("ph:")){ photos.push(p); continue; }
+        const got = have.get(p.slice(3)) || await getPhoto(p.slice(3)).catch(() => null);
+        if (got) photos.push(got);
+      }
+      r = {...r, photos};
+    }
+    await tx(s, "readwrite", x => { x.put(r); });
+    return true;
+  }
+  async function reload(){
+    memories = await Mem.all(); health = await Health.all(); wishes = await Wish.all();
+    favs = await Fav.all(); reactions = await React_.all(); nudges = await Nudge.all();
+    medlog = (await KV.get("medlog")) || {};
+  }
+  const sheetOpen = () => $("#sheet").classList.contains("open") || $("#sheet2").classList.contains("open");
+  async function sync(manual=false){
+    if (!cfg || !st.handle || busy) return;
+    busy = true;
+    try {
+      const before = JSON.stringify([st.couple?.status, incoming.length]);
+      await refresh();
+      let changed = 0;
+      if (connected()){
+        changed = await pull();
+        if (st.needEnqueue){ st.needEnqueue = false; await enqueueAll(); }
+        await push(); st.lastSync = Date.now(); await save();
+      }
+      lastError = "";
+      if (changed) await reload();
+      if ((changed || before !== JSON.stringify([st.couple?.status, incoming.length]) || manual) && !sheetOpen()) render();
+      if (manual) toast(connected() ? "同期しました" : "確認しました");
+    } catch(e){ lastError = e.message; if (manual) toast(e.message); }
+    finally { busy = false; }
+  }
+  function schedule(){ if (!connected()) return; clearTimeout(pushT); pushT = setTimeout(() => sync(), 2500); }
+  async function start(){
+    st = (await KV.get("cloud")) || {}; st.kvU ||= {};
+    keys = await KV.get("cloudKeys") || null;
+    if (!cfg || !st.uid) return;
+    if (st.handle && !keys){ st = {}; await save(); return; }
+    sync();
+    timer = setInterval(() => { if (!document.hidden) sync(); }, 30000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
+  }
+  return {
+    get enabled(){ return !!cfg; }, get st(){ return st; }, get incoming(){ return incoming; }, get busy(){ return busy; }, get lastError(){ return lastError; },
+    needsHandle: () => !!(st.uid && !st.handle), hasPw: () => !!pendingPw,
+    connected, signUp, login, setHandle, logout, find, request, cancel, accept, decline, unpair, sync, schedule, start,
+    safetyCode: () => st.partner ? safety(JSON.parse(st.partner.pub), JSON.parse(st.pub)) : Promise.resolve("—"),
+    async afterLogin(){ clearInterval(timer); timer = setInterval(() => { if (!document.hidden) sync(); }, 30000); await sync(); },
+  };
+})();
+
+/* ---- 設定画面：クラウドのカード ---- */
+function cloudCard(){
+  const c = Cloud, s = c.st;
+  if (!c.enabled) return `<div class="ann"><div class="left"><div class="t">☁️ クラウド連携</div><div class="muted">準備中 ・ 送信待ちの変更 ${Sync.pending}件</div></div></div>
+    <p class="muted" style="margin:6px 0 10px">クラウド連携を入れると、相手のiPhoneと日記・やりたいこと・曲・体調・声かけがつながります。それまでは、このiPhoneの中だけで動きます。</p>`;
+  if (!s.uid) return `<div class="ann"><div class="left"><div class="t">☁️ 相手とつながる</div>
+      <div class="muted">アカウントを作ると、IDで相手を探してつながれます。中身は暗号化して送るので、サーバーには読めません。</div></div></div>
+    <div class="row2"><button class="btn" id="cSignup">新しく登録</button><button class="btn ghost" id="cLogin">ログイン</button></div>`;
+  if (!s.handle) return `<div class="ann"><div class="left"><div class="t">☁️ IDを決めてください</div><div class="muted">${esc(s.email||"")}</div></div></div>
+    <button class="btn" id="cHandle">IDを決める</button>`;
+  const me = `<div class="ann"><div class="left"><div class="t">🪪 あなたのID：<b>@${esc(s.handle)}</b></div><div class="muted">${esc(s.email||"")}</div></div>
+    <button class="btn small ghost" id="cCopy">コピー</button></div>`;
+  const err = c.lastError ? `<p class="muted" style="color:#d33;margin:4px 0">⚠️ ${esc(c.lastError)}</p>` : "";
+  if (c.connected()){
+    const p = s.partner;
+    return me + `<div class="ann"><div class="left"><div class="t">💞 ${esc(p.name)}（@${esc(p.handle)}）とつながっています</div>
+      <div class="muted">${s.lastSync ? "最終同期 " + new Date(s.lastSync).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"}) + " ・ " : ""}送信待ち ${Sync.pending}件</div></div></div>${err}
+      <div class="row2"><button class="btn" id="cSync">今すぐ同期</button><button class="btn ghost" id="cCode">安全確認コード</button></div>
+      <div class="row2" style="margin-top:8px"><button class="btn small ghost" id="cLogout" style="width:100%">ログアウト</button><button class="btn small ghost" id="cUnpair" style="width:100%">つながりを解除</button></div>`;
+  }
+  if (s.cid && s.couple?.status==="pending"){
+    const t = s.couple.to || {};
+    return me + `<div class="ann"><div class="left"><div class="t">📨 ${esc(t.name||"")}（@${esc(t.handle||"")}）に申請中</div>
+      <div class="muted">相手が承認するとつながります</div></div><button class="btn small ghost" id="cCancel">取り消す</button></div>${err}
+      <div class="row2"><button class="btn ghost" id="cSync">状態を確認</button><button class="btn small ghost" id="cLogout" style="width:100%">ログアウト</button></div>`;
+  }
+  const note = s.couple?.status==="declined" ? `<p class="muted" style="margin:4px 0">申請は承認されませんでした。</p>` : s.couple?.status==="left" ? `<p class="muted" style="margin:4px 0">相手がつながりを解除しました。これまでのデータはこのiPhoneに残っています。</p>` : "";
+  const inc = c.incoming.map((r,i) => `<div class="card" style="background:var(--accent-soft);box-shadow:none;margin:10px 0 0">
+      <div class="t">📩 <b>${esc(r.from.name)}</b>（@${esc(r.from.handle)}）からつながる申請</div>
+      <div class="muted" style="margin:4px 0 10px">安全確認コード <b>${esc(r.code)}</b> ・ 相手の画面と同じ数字か確かめてね</div>
+      <div class="row2"><button class="btn" data-cacc="${i}">承認する</button><button class="btn ghost" data-cdec="${i}">断る</button></div></div>`).join("");
+  return me + note + inc + `<label>相手のIDで探す</label><div class="placebox"><input id="cFind" placeholder="例：abc_123" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button id="cFindBtn">探す</button></div>
+    <div id="cFound"></div>${err}
+    <div class="row2" style="margin-top:10px"><button class="btn ghost" id="cSync">申請を確認</button><button class="btn small ghost" id="cLogout" style="width:100%">ログアウト</button></div>`;
+}
+function bindCloud(v){
+  const on = (id, fn) => { const el = v.querySelector("#" + id); if (el) el.onclick = fn; };
+  const run = async (btn, fn, ok) => {
+    if (btn){ btn.disabled = true; btn.dataset.l = btn.textContent; btn.textContent = "…"; }
+    try { await fn(); if (ok) toast(ok); render(); }
+    catch(e){ toast(e.message); if (btn){ btn.disabled = false; btn.textContent = btn.dataset.l; } }
+  };
+  on("cSignup", () => openCloudAuth("signup"));
+  on("cLogin", () => openCloudAuth("login"));
+  on("cHandle", () => openCloudAuth("handle"));
+  on("cCopy", async () => { try { await navigator.clipboard.writeText(Cloud.st.handle); toast("IDをコピーしました"); } catch(_){ toast("@" + Cloud.st.handle); } });
+  on("cSync", e => run(e.currentTarget, () => Cloud.sync(true)));
+  on("cCode", async () => alert(`安全確認コード：${await Cloud.safetyCode()}\n\n${nameOf(PARTNER())}の画面にも同じ数字が出ていれば、ふたりの鍵は正しく受け渡されています。`));
+  on("cLogout", () => { if (confirm("ログアウトしますか？\n（このiPhoneのデータは残ります。同じアカウントでログインし直せば、またつながります）")) run(null, () => Cloud.logout(), "ログアウトしました"); });
+  on("cUnpair", () => { if (confirm(`${nameOf(PARTNER())}とのつながりを解除しますか？\n（これまでのデータは両方のiPhoneに残ります）`)) run(null, () => Cloud.unpair(), "解除しました"); });
+  on("cCancel", e => run(e.currentTarget, () => Cloud.cancel(), "申請を取り消しました"));
+  v.querySelectorAll("[data-cacc]").forEach(b => b.onclick = () => {
+    const r = Cloud.incoming[Number(b.dataset.cacc)];
+    run(b, async () => { if (await Cloud.accept(r)){ toast(`${r.from.name}さんとつながりました`); await Cloud.sync(); } });
+  });
+  v.querySelectorAll("[data-cdec]").forEach(b => b.onclick = () => {
+    const r = Cloud.incoming[Number(b.dataset.cdec)];
+    if (confirm(`${r.from.name}さんからの申請を断りますか？`)) run(b, () => Cloud.decline(r), "断りました");
+  });
+  const find = async () => {
+    const box = $("#cFound"), q = $("#cFind").value;
+    if (!q.trim()) return toast("相手のIDを入れてね");
+    box.innerHTML = `<p class="muted">探しています…</p>`;
+    try {
+      const t = await Cloud.find(q);
+      if (!t){ box.innerHTML = `<p class="muted">「${esc(q.trim())}」というIDは見つかりませんでした。綴りを確かめてね</p>`; return; }
+      box.innerHTML = `<div class="ann first"><div class="left"><div class="t">👤 <b>${esc(t.name)}</b>（@${esc(t.handle)}）</div></div>
+        <button class="btn small" id="cReq">申請する</button></div>`;
+      $("#cReq").onclick = e => run(e.currentTarget, () => Cloud.request(t), `${t.name}さんに申請しました`);
+    } catch(e){ box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+  };
+  on("cFindBtn", find);
+  const fi = v.querySelector("#cFind");
+  if (fi) fi.onkeydown = e => { if (e.key==="Enter" && !e.isComposing){ e.preventDefault(); find(); } };
+}
+function openCloudAuth(mode){
+  const title = mode==="signup" ? "新しく登録" : mode==="login" ? "ログイン" : "IDを決める";
+  const needPw = mode!=="handle" || !Cloud.hasPw();
+  openSheet(`<div class="sheet-head"><button id="caCancel">キャンセル</button><b>${title}</b><span style="width:40px"></span></div>
+    ${mode!=="handle" ? `<label>メールアドレス</label><input id="caEmail" type="email" autocomplete="username" autocapitalize="off" placeholder="you@example.com">` : ""}
+    ${needPw ? `<label>パスワード${mode==="signup" ? "（8文字以上）" : ""}</label><input id="caPw" type="password" autocomplete="${mode==="signup" ? "new-password" : "current-password"}">` : ""}
+    ${mode!=="login" ? `<label>あなたのID（相手が探すときに使います）</label><input id="caHandle" placeholder="例：abc_123" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <p class="muted" style="font-size:12px;margin:4px 0 0">半角の英小文字・数字・_ で4〜20文字。あとから変えられません。</p>
+      <label>表示名（相手に見える名前）</label><input id="caName" value="${esc(nameOf(ME()) === roleLabel(ME()) ? "" : nameOf(ME()))}" placeholder="名前">` : ""}
+    <div style="height:14px"></div><button class="btn" id="caGo">${mode==="login" ? "ログイン" : mode==="signup" ? "登録する" : "決定"}</button>
+    <p class="muted" style="font-size:12px;margin-top:10px">🔒 日記や写真は、このiPhoneで暗号化してから送ります。パスワードは暗号の鍵を開けるのにも使うので、忘れないようにしてね（機種変更のときに必要です）。</p>`);
+  $("#caCancel").onclick = closeSheet;
+  $("#caGo").onclick = async e => {
+    const b = e.currentTarget, val = id => ($("#" + id)?.value || "").trim();
+    b.disabled = true; b.textContent = "…";
+    try {
+      if (mode==="signup") await Cloud.signUp(val("caEmail"), $("#caPw").value, val("caHandle").toLowerCase(), val("caName"));
+      else if (mode==="login"){
+        const r = await Cloud.login(val("caEmail"), $("#caPw").value);
+        if (r==="needHandle"){ toast("IDを決めてね"); openCloudAuth("handle"); return; }
+      } else {
+        if (needPw) await Cloud.login(Cloud.st.email, $("#caPw").value);
+        await Cloud.setHandle(val("caHandle").toLowerCase(), val("caName"));
+      }
+      closeSheet(); render(); toast(mode==="login" ? "ログインしました" : "登録しました。相手のIDで探してみてね");
+      Cloud.afterLogin();
+    } catch(err){
+      toast(err.message); b.disabled = false; b.textContent = mode==="login" ? "ログイン" : mode==="signup" ? "登録する" : "決定";
+      if (mode==="signup" && Cloud.needsHandle()){ closeSheet(); setTimeout(() => openCloudAuth("handle"), 300); render(); }
+    }
+  };
+}
+
 /* ========== icon (generated, no external files) ========== */
 function makeIcon(){
   const t = THEMES[settings.color] || THEMES.pink;
@@ -1913,6 +2458,7 @@ function makeIcon(){
   if (navigator.storage?.persist) navigator.storage.persist().catch(()=>{});
   render();
   if (!settings.role) showOnboarding();
+  Cloud.start().catch(()=>{});
   // アプリに戻ってきたとき・日付が変わったときにホームの表示を更新
   document.addEventListener("visibilitychange", () => { if (!document.hidden && (tab==="home"||tab==="health") && !$("#sheet").classList.contains("open")) render(); });
   let resizeT; addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(()=>{ if (tab==="health") drawChart(); }, 150); });

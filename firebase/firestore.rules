@@ -1,0 +1,79 @@
+rules_version = '2';
+// おもいで：Firestore のセキュリティルール
+// 中身（日記・写真など）は端末で暗号化済み。ここでは「だれが読めて、だれが書けるか」だけを決める。
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function onlyKeys(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+
+    // ID → だれか（ID検索用）。1件ずつの取得だけ許可し、一覧は取れない
+    match /handles/{handle} {
+      allow get: if signedIn();
+      allow create: if signedIn() && handle.matches('^[a-z0-9_]{4,20}$')
+                    && request.resource.data.keys().hasOnly(['uid', 'name', 'pub'])
+                    && request.resource.data.uid == me()
+                    && request.resource.data.name is string && request.resource.data.name.size() <= 40
+                    && request.resource.data.pub is string && request.resource.data.pub.size() <= 300;
+      allow update: if signedIn() && resource.data.uid == me() && request.resource.data.uid == me() && onlyKeys(['name']);
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+
+    // 自分だけの情報（パスワードで包んだ秘密鍵など）
+    match /users/{uid} {
+      allow read, write: if signedIn() && me() == uid;
+    }
+
+    // ふたりの部屋（申請もここ）
+    match /couples/{cid} {
+      function isMember() { return signedIn() && me() in resource.data.members; }
+      function isInvited() { return signedIn() && resource.data.invited == me(); }
+
+      allow get: if isMember() || isInvited();
+      allow list: if signedIn() && (me() in resource.data.members || resource.data.invited == me());
+
+      // 申請：自分だけがメンバーで、相手を招待している状態でしか作れない
+      allow create: if signedIn()
+                    && request.resource.data.members == [me()]
+                    && request.resource.data.createdBy == me()
+                    && request.resource.data.status == 'pending'
+                    && request.resource.data.invited is string
+                    && request.resource.data.invited != me()
+                    && request.resource.data.invited.size() > 0;
+
+      allow update: if
+          // 承認：招待された本人が、自分をメンバーに加える
+          (isInvited() && resource.data.status == 'pending'
+             && request.resource.data.members == resource.data.members.concat([me()])
+             && request.resource.data.invited == ''
+             && request.resource.data.status == 'active'
+             && onlyKeys(['members', 'invited', 'status', 'roles']))
+          // 断る
+       || (isInvited() && resource.data.status == 'pending'
+             && request.resource.data.members == resource.data.members
+             && request.resource.data.invited == ''
+             && request.resource.data.status == 'declined'
+             && onlyKeys(['invited', 'status']))
+          // 解除：メンバーが自分を外す
+       || (isMember()
+             && request.resource.data.members == resource.data.members.removeAll([me()])
+             && request.resource.data.status == 'left'
+             && onlyKeys(['members', 'status']));
+
+      // 申請の取り消し・断られた申請の片付け（作った本人だけ、まだひとりのとき）
+      allow delete: if isMember() && resource.data.createdBy == me() && resource.data.members.size() == 1;
+
+      // 暗号化された中身：部屋のメンバーだけ
+      function memberOfRoom() {
+        return signedIn() && me() in get(/databases/$(database)/documents/couples/$(cid)).data.members;
+      }
+      match /items/{id} {
+        allow read: if memberOfRoom();
+        allow write: if memberOfRoom() && (request.resource == null || request.resource.data.by == me());
+      }
+      match /blobs/{id} {
+        allow read, write: if memberOfRoom();
+      }
+    }
+  }
+}
