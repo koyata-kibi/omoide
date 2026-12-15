@@ -831,9 +831,7 @@ function renderSettings(){
   let h = `<div class="card"><b>👤 アカウント</b>
     <div class="ann first"><div class="left"><div class="t">${roleIcon(ME())} ${esc(nameOf(ME()))}（${roleLabel(ME())}）</div>
       <div class="muted">相手：${roleIcon(PARTNER())} ${esc(nameOf(PARTNER()))}（${roleLabel(PARTNER())}）</div></div></div>
-    ${cloudCard()}
-    ${Cloud.connected() ? "" : `<div style="height:10px"></div><button class="btn ghost" id="switchRole">${roleIcon(PARTNER())} ${esc(nameOf(PARTNER()))}の画面を見てみる</button>
-    <p class="muted" style="margin:6px 0 0;font-size:12px">相手側からどう見えるか確認するための切り替えです。いつでも戻せます。</p>`}</div>`;
+    ${cloudCard()}</div>`;
   h += `<div class="card"><b>ふたりのこと</b>
     <div class="row"><div><label>彼氏の名前</label><input id="s_him" value="${esc(s.names?.him)}" placeholder="名前を入力"></div>
     <div><label>彼女の名前</label><input id="s_her" value="${esc(s.names?.her)}" placeholder="名前を入力"></div></div>
@@ -1066,9 +1064,6 @@ function bindView(){
       settings.custom.splice(Number(b.dataset.delcustom),1); await KV.set("settings", settings); render();
     });
     bindCloud(v);
-    if ($("#switchRole")) $("#switchRole").onclick = async () => {
-      settings.role = PARTNER(); await saveSettings(); render(); toast(`${nameOf(ME())}の画面にしました`);
-    };
     $("#exportBtn").onclick = exportData;
     v.querySelectorAll("[data-every]").forEach(b => b.onclick = async () => { settings.backupEvery = Number(b.dataset.every); await KV.set("settings", settings); render(); });
     $("#importBtn").onclick = () => $("#importInput").click();
