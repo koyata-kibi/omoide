@@ -233,6 +233,29 @@ nav button.on{color:var(--accent);font-weight:600}
 .wl .x{color:var(--sub);padding:4px 6px}
 .idea{border:1px dashed var(--accent);color:var(--accent);border-radius:999px;padding:6px 12px;font-size:14px}
 .idea.added{border-style:solid;background:var(--accent-soft);opacity:.6}
+/* ふたり */
+.who{display:inline-flex;align-items:center;gap:2px;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;vertical-align:middle;white-space:nowrap}
+.who.her{background:var(--accent-soft);color:var(--accent)}
+.who.him{background:color-mix(in srgb,var(--him) 18%,transparent);color:var(--him)}
+.react{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.react button{font-size:22px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:var(--card)}
+.react button.on{border-color:var(--accent);background:var(--accent-soft)}
+.gotreact{display:inline-flex;align-items:center;gap:6px;background:var(--card);border-radius:999px;padding:4px 12px;box-shadow:var(--shadow);margin-top:10px;font-size:14px}
+.readonly{background:var(--accent-soft);border-radius:12px;padding:8px 12px;font-size:13px;margin-top:12px}
+.onb{position:fixed;inset:0;z-index:4000;background:var(--bg);overflow-y:auto;padding:calc(40px + env(safe-area-inset-top)) 22px calc(30px + env(safe-area-inset-bottom))}
+.onb h1{font-size:28px;margin:0 0 6px;text-align:center}
+.roles{display:flex;gap:12px;margin-top:22px}
+.roles button{flex:1;background:var(--card);border-radius:20px;padding:22px 8px;box-shadow:var(--shadow);border:3px solid transparent;font-weight:700;font-size:17px}
+.roles button .e{font-size:54px;display:block;line-height:1.2}
+.roles button.on{border-color:var(--accent)}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--sub);margin-top:4px}
+.legend i{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin-right:4px}
+.nudge{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.nudge.first{border-top:0}
+.nudge .bub{background:var(--accent-soft);border-radius:14px;padding:8px 12px;flex:1;min-width:0}
+.nudge.mine{flex-direction:row-reverse}
+.nudge.mine .bub{background:color-mix(in srgb,var(--him) 16%,transparent)}
+.badge-new{background:var(--accent);color:#fff;font-size:10px;font-weight:800;border-radius:999px;padding:1px 7px;margin-left:6px}
 /* 曲 */
 .song{display:flex;align-items:center;gap:12px;padding:8px 0}
 .song .art{width:56px;height:56px;border-radius:10px;object-fit:cover;flex:0 0 56px;background:var(--accent-soft);display:flex;align-items:center;justify-content:center;font-size:24px}
@@ -273,9 +296,9 @@ nav button.on{color:var(--accent);font-weight:600}
 <nav>
   <button data-tab="home" class="on"><span class="i">🏠</span>ホーム</button>
   <button data-tab="list"><span class="i">📖</span>思い出</button>
-  <button data-tab="photos"><span class="i">🖼️</span>写真</button>
   <button data-tab="map"><span class="i">🗺️</span>地図</button>
   <button data-tab="health"><span class="i">🩺</span>体調</button>
+  <button data-tab="two"><span class="i">💞</span>ふたり</button>
   <button data-tab="settings"><span class="i">⚙️</span>設定</button>
 </nav>
 
@@ -293,7 +316,7 @@ nav button.on{color:var(--accent);font-weight:600}
 <script>
 "use strict";
 /* ========== storage (IndexedDB, all on this device) ========== */
-const DB_NAME = "omoide", DB_VER = 2;
+const DB_NAME = "omoide", DB_VER = 3;
 let dbp = null;
 function db(){
   if (!dbp) dbp = new Promise((res, rej) => {
@@ -302,7 +325,10 @@ function db(){
       const d = r.result;
       if (!d.objectStoreNames.contains("memories")) d.createObjectStore("memories", {keyPath:"id"});
       if (!d.objectStoreNames.contains("kv")) d.createObjectStore("kv");
-      if (!d.objectStoreNames.contains("health")) d.createObjectStore("health", {keyPath:"date"});
+      if (!d.objectStoreNames.contains("health")) d.createObjectStore("health", {keyPath:"date"});   // 旧形式（読み込みのみ）
+      // v3：ふたりで共有する前提のストア（クラウド連携のときはここを同期する）
+      for (const n of ["health2","wishes","favs","reactions","nudges"]) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, {keyPath:"id"});
+      if (!d.objectStoreNames.contains("outbox")) d.createObjectStore("outbox", {keyPath:"seq", autoIncrement:true});
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -324,24 +350,53 @@ async function tx(store, mode, fn){
 const reqP = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 let lastChange = 0;   // 最後にデータを変えた時刻（バックアップのお知らせ用）
 function markChanged(){ lastChange = Date.now(); KV.set("lastChange", lastChange).catch(()=>{}); }
+/* ---- 同期の準備 ----
+   すべての共有データは {id, author, createdAt, updatedAt, deleted} を持つ。
+   変更は outbox に積んでおき、クラウド連携を入れるときに Sync.push / Sync.pull を実装する。
+   削除は「deleted: true」の印（墓標）を残すので、相手の端末にも削除を伝えられる。 */
+const Sync = {
+  pending: 0,
+  async log(store, id, op){ try { await tx("outbox","readwrite", s => { s.add({store, id, op, at:Date.now(), by:settings.role||""}); }); Sync.pending++; } catch(_){} },
+  async count(){ try { Sync.pending = await tx("outbox","readonly", s => reqP(s.count())); } catch(_){} return Sync.pending; },
+  async push(){ /* TODO(クラウド連携)：outbox の中身をサーバーへ送って、送れたものを消す */ },
+  async pull(){ /* TODO(クラウド連携)：相手の変更を受け取り、updatedAt が新しい方を残して保存する */ },
+};
 const store = name => ({
-  all: () => tx(name,"readonly", s => reqP(s.getAll())),
-  put: v => tx(name,"readwrite", s => { s.put(v); }).then(markChanged),
-  del: k => tx(name,"readwrite", s => { s.delete(k); }).then(markChanged),
+  all: async () => (await tx(name,"readonly", s => reqP(s.getAll()))).filter(r => !r.deleted),
+  raw: () => tx(name,"readonly", s => reqP(s.getAll())),
+  put: async v => { await tx(name,"readwrite", s => { s.put(v); }); markChanged(); Sync.log(name, v.id, "put"); },
+  // 削除は墓標を残す（写真などの中身は消して、容量は使わない）
+  remove: async v => { const t = {id:v.id, deleted:true, author:v.author||"", updatedAt:Date.now()}; await tx(name,"readwrite", s => { s.put(t); }); markChanged(); Sync.log(name, v.id, "delete"); },
+  rawPut: v => tx(name,"readwrite", s => { s.put(v); }),
   clear: () => tx(name,"readwrite", s => { s.clear(); }),
 });
 const Mem = store("memories");
-const Health = store("health");
+const OldHealth = store("health");
+const Health = store("health2");
+const Wish = store("wishes");
+const Fav = store("favs");
+const React_ = store("reactions");
+const Nudge = store("nudges");
 const KV = {
   get: k => tx("kv","readonly", s => reqP(s.get(k))),
   set: (k,v) => tx("kv","readwrite", s => { s.put(v,k); }),
 };
 
+/* 共有する設定を変えたときは同期の対象にする */
+async function saveSettings(shared=false){ await KV.set("settings", settings); if (shared){ markChanged(); Sync.log("kv","settings.shared","put"); } }
 /* ========== state ========== */
-const DEFAULT_SETTINGS = { me:"", her:"", start:"", herBirthday:"", myBirthday:"", custom:[], lastBackup:"",
-  color:"pink", mode:"auto", meds:[], backupEvery:7, lastBackupAt:0 };
+const DEFAULT_SETTINGS = {
+  // この端末だけの設定
+  role:"", color:"pink", mode:"auto", backupEvery:7, lastBackupAt:0, lastBackup:"", seenFavsAt:0, seenNudgesAt:0,
+  // ふたりで共有する設定（クラウド連携で同期する）
+  names:{him:"", her:""}, birthdays:{him:"", her:""}, start:"", custom:[], meds:[] };
 let memories = [];
-let health = [];          // [{date, level, symptoms[], temp, note}]
+let health = [];          // [{id:"日付@who", date, who:"her"|"him", level, symptoms[], temp, note, author}]
+let favs = [];            // ふたりの曲 [{id, song, note, author, createdAt}]
+let reactions = [];       // 日記へのリアクション [{id:"memId@by", memId, by, emoji}]
+let nudges = [];          // 声かけ [{id, from, to, text, kind, createdAt}]
+let listMode = "list";    // 思い出タブ：list | photos
+let healthWho = "both";   // グラフ：both | her | him
 let medlog = {};          // { "2026-12-14": { "<medId>@08:00": timestamp } }
 let settings = {...DEFAULT_SETTINGS};
 let tab = "home";
@@ -362,7 +417,18 @@ function jp(s){ if(!s) return ""; const d=parse(s); return `${d.getFullYear()}�
 function jpShort(s){ const d=parse(s); return `${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]})`; }
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.style.display="block"; clearTimeout(toast._t); toast._t=setTimeout(()=>t.style.display="none",2200); }
 const MOODS = ["😊","🥰","😂","🎉","🍽️","✈️","🌸","🌙","😢","💤"];
-const herName = () => settings.her || "彼女";
+/* ふたりのどちらか */
+const ME = () => settings.role || "him";
+const PARTNER = () => ME()==="her" ? "him" : "her";
+const roleLabel = r => r==="her" ? "彼女" : "彼氏";
+const roleIcon = r => r==="her" ? "👩" : "👨";
+const nameOf = r => settings.names?.[r] || roleLabel(r);
+const herName = () => nameOf("her");
+const canEdit = rec => !rec.author || rec.author === ME();
+/* 体調は「書いた人」と「その本人」が直せる（相手が書いた自分の体調は、本人なら直せる） */
+const canEditHealth = rec => canEdit(rec) || rec.who === ME();
+function stamp(rec){ const now = Date.now(); rec.author = rec.author || ME(); rec.createdAt = rec.createdAt || now; rec.updatedAt = now; return rec; }
+const whoBadge = r => r ? `<span class="who ${r}">${roleIcon(r)} ${esc(nameOf(r))}</span>` : "";
 
 /* image compress -> JPEG dataURL (keeps the storage small) */
 function compress(file, max=1600, q=0.82){
@@ -406,6 +472,7 @@ function applyTheme(){
     Object.entries({"--accent":a,"--accent-soft":s,"--bg":bg,"--card":"#ffffff","--ink":"#352c2c","--sub":"#857777","--line":s,"--shadow":"0 2px 12px rgba(0,0,0,.07)"}).forEach(([k,v])=>r.setProperty(k,v));
     $("#themeColor").content = bg;
   }
+  r.setProperty("--him", settings.color==="blue" ? (isDark()?"#f0a070":"#e07a3c") : (isDark()?"#7fb0f0":"#3f7fd0"));
   document.documentElement.style.colorScheme = isDark() ? "dark" : "light";
   makeIcon();
 }
@@ -435,8 +502,7 @@ function upcoming(){
     const months = (m.getFullYear()-s.getFullYear())*12 + m.getMonth()-s.getMonth();
     if (months > 0 && months % 12 !== 0) list.push({t:`${months}ヶ月記念日`, date:m});
   }
-  if (settings.herBirthday) list.push({t:`${herName()}の誕生日 🎂`, date:nextYearly(settings.herBirthday, now)});
-  if (settings.myBirthday) list.push({t:`${settings.me||"自分"}の誕生日 🎂`, date:nextYearly(settings.myBirthday, now)});
+  for (const r of ["her","him"]) if (settings.birthdays?.[r]) list.push({t:`${nameOf(r)}の誕生日 🎂`, date:nextYearly(settings.birthdays[r], now)});
   for (const c of settings.custom||[]){
     if (!c.date) continue;
     const date = c.yearly ? nextYearly(c.date, now) : parse(c.date);
@@ -468,18 +534,21 @@ async function toggleDose(key){
   const t = todayStr();
   medlog[t] = medlog[t] || {};
   if (medlog[t][key]) delete medlog[t][key]; else medlog[t][key] = Date.now();
-  await KV.set("medlog", medlog);
+  await KV.set("medlog", medlog); markChanged(); Sync.log("kv", "medlog", "put");
 }
+/* 飲んだチェックは飲む本人だけ。相手は様子を見て「声かけ」できる */
 function doseRows(){
   const t = todayStr(), log = medlog[t] || {}, now = nowHM();
   return todaysDoses().map(d => {
     const done = !!log[d.key], late = !done && d.time <= now;
-    const at = done ? new Date(log[d.key]) : null;
+    const at = done ? new Date(log[d.key]) : null, who = d.med.who || "her", mine = who === ME();
     return `<div class="dose ${done?"done":""} ${late?"late":""}">
       <div class="tm">${esc(d.time)}</div>
-      <div class="nm"><div style="font-weight:600">💊 ${esc(d.med.name)}</div>
+      <div class="nm"><div style="font-weight:600">💊 ${esc(d.med.name)} ${mine?"":whoBadge(who)}</div>
         <div class="muted">${done?`${at.getHours()}:${String(at.getMinutes()).padStart(2,"0")} に飲んだ`:late?"まだ飲んでいません":"これから"}</div></div>
-      <button class="ck" data-dose="${esc(d.key)}" aria-label="飲んだ">${done?"✓":""}</button></div>`;
+      ${mine ? `<button class="ck" data-dose="${esc(d.key)}" aria-label="飲んだ">${done?"✓":""}</button>`
+             : done ? `<span class="ck" style="display:flex;align-items:center;justify-content:center;background:var(--accent);border-color:var(--accent);color:#fff">✓</span>`
+             : `<button class="btn small ghost" data-nudge="${esc(d.med.name)}" data-to="${who}">💬 声かけ</button>`}</div>`;
   }).join("");
 }
 function icsEscape(s){ return String(s).replace(/[\\;,]/g, m=>"\\"+m).replace(/\n/g,"\\n"); }
@@ -487,7 +556,7 @@ function buildICS(){
   const now = new Date(), stamp = now.toISOString().replace(/[-:]/g,"").replace(/\.\d+Z$/,"Z");
   const day = ymd(now).replace(/-/g,"");
   const L = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//omoide//meds//JA","CALSCALE:GREGORIAN","METHOD:PUBLISH","X-WR-CALNAME:お薬の時間"];
-  for (const d of todaysDoses()){
+  for (const d of todaysDoses().filter(x => (x.med.who||"her") === ME())){
     const hm = d.time.replace(":","");
     L.push("BEGIN:VEVENT",
       `UID:omoide-${d.med.id}-${hm}@omoide.local`,
@@ -496,7 +565,7 @@ function buildICS(){
       "DURATION:PT5M",
       "RRULE:FREQ=DAILY",
       `SUMMARY:${icsEscape("💊 "+d.med.name+" の時間")}`,
-      `DESCRIPTION:${icsEscape(herName()+"のお薬の時間です"+(d.med.note?"\n"+d.med.note:""))}`,
+      `DESCRIPTION:${icsEscape(nameOf(d.med.who||"her")+"のお薬の時間です"+(d.med.note?"\n"+d.med.note:""))}`,
       "BEGIN:VALARM","ACTION:DISPLAY",`DESCRIPTION:${icsEscape("💊 "+d.med.name+" の時間")}`,"TRIGGER:PT0M","END:VALARM",
       "END:VEVENT");
   }
@@ -504,7 +573,7 @@ function buildICS(){
   return L.join("\r\n") + "\r\n";
 }
 async function exportICS(){
-  if (!todaysDoses().length) return toast("先にお薬と時間を登録してね");
+  if (!todaysDoses().some(x => (x.med.who||"her") === ME())) return toast("自分のお薬と時間を登録してね");
   const name = "お薬の時間.ics";
   const blob = new Blob([buildICS()], {type:"text/calendar"});
   const a = document.createElement("a");
@@ -523,12 +592,12 @@ function setTab(t){
 function render(){
   const v = $("#view");
   if (bigMap){ bigMap.remove(); bigMap = null; }
-  $("#fab").classList.toggle("hidden", tab==="settings" || tab==="health");
+  $("#fab").classList.toggle("hidden", tab==="settings" || tab==="health" || tab==="two");
   $("#headSub").textContent = "";
-  $("#headTitle").textContent = {home:"ふたりの思い出", list:"思い出", photos:"写真", map:"思い出マップ", health:`${herName()}の体調`, settings:"設定"}[tab];
+  $("#headTitle").textContent = {home:"ふたりの思い出", list:"思い出", map:"思い出マップ", health:"ふたりの体調", two:"ふたりで", settings:"設定"}[tab];
   if (tab==="home") v.innerHTML = renderHome();
   else if (tab==="list") v.innerHTML = renderList();
-  else if (tab==="photos") v.innerHTML = renderPhotos();
+  else if (tab==="two") v.innerHTML = renderTwo();
   else if (tab==="map") v.innerHTML = renderMap();
   else if (tab==="health") v.innerHTML = renderHealth();
   else v.innerHTML = renderSettings();
@@ -545,25 +614,21 @@ function renderHome(){
       <button class="btn" data-go="settings">設定する</button></div>`;
   } else {
     const n = daysBetween(parse(settings.start), new Date()) + 1;
-    const names = (settings.me||settings.her) ? `${esc(settings.me||"わたし")} ♡ ${esc(settings.her||"あなた")}` : "ふたり";
+    const names = (settings.names?.him||settings.names?.her) ? `${esc(nameOf("him"))} ♡ ${esc(nameOf("her"))}` : "ふたり";
     h += `<div class="card hero"><div class="names">${names}</div>
       <div class="days">${n.toLocaleString()}<small> 日目</small></div>
       <div class="since">${jp(settings.start)} から</div></div>`;
   }
   if (backupDue()) h += backupCard();
+  h += homeNews();
   // 今日のお薬
   if (todaysDoses().length){
     h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>💊 今日のお薬</b>
       <button class="muted" data-go="health">管理 ›</button></div>${doseRows()}</div>`;
   }
-  // 今日の体調
-  const th = health.find(x=>x.date===todayStr());
+  // 今日の体調（ふたり分）
   h += `<div class="card" data-go="health" style="cursor:pointer"><div style="display:flex;justify-content:space-between;align-items:center">
-    <b>🩺 ${esc(herName())}の今日の体調</b><span class="muted">›</span></div>
-    ${th ? `<div style="display:flex;gap:12px;align-items:center;margin-top:8px"><span style="font-size:34px">${lv(th.level).e}</span>
-      <div><div style="font-weight:600">${lv(th.level).t}${th.temp?` ・ ${esc(th.temp)}℃`:""}</div>
-      <div class="muted">${esc((th.symptoms||[]).join("・"))}</div></div></div>`
-      : `<div class="muted" style="margin-top:6px">まだ記録していません。タップして記録</div>`}</div>`;
+    <b>🩺 ふたりの今日の体調</b><span class="muted">›</span></div>${["her","him"].map(r => todayHealthRow(r, 30)).join("")}</div>`;
   h += wishHomeCard();
   const up = upcoming().slice(0,5);
   if (up.length){
@@ -596,7 +661,7 @@ function renderHome(){
 /* バックアップのお知らせ：前回から変更があり、設定した日数が過ぎたら出す */
 function backupDue(){
   if (!settings.backupEvery) return false;
-  if (!memories.length && !health.length && !wishes.length) return false;
+  if (!memories.length && !health.length && !wishes.length && !favs.length) return false;
   const last = settings.lastBackupAt || (settings.lastBackup ? parse(settings.lastBackup).getTime() : 0);
   if (!last) return true;
   if (lastChange && lastChange <= last) return false;
@@ -610,19 +675,50 @@ function backupCard(){
     <div style="height:10px"></div><button class="btn" data-backup>今すぐバックアップ</button>
     <div class="muted" style="margin-top:8px">共有メニューが開いたら「"ファイル"に保存」→「iCloud Drive」を選ぶと、iPhoneが壊れても残ります。</div></div>`;
 }
+function todayHealthRow(r, size=34){
+  const th = health.find(x => x.date===todayStr() && x.who===r);
+  return `<div style="display:flex;gap:12px;align-items:center;margin-top:10px"><span style="font-size:${size}px;width:${size+6}px;text-align:center">${th?lv(th.level).e:"・"}</span>
+    <div style="min-width:0;flex:1"><div>${whoBadge(r)} <b style="font-size:14px">${th?lv(th.level).t:""}</b>${th?.temp?` <span class="muted">${esc(th.temp)}℃</span>`:""}</div>
+    <div class="muted">${th ? esc((th.symptoms||[]).join("・")) : "まだ記録していません"}</div></div></div>`;
+}
+/* 相手からの新着（曲・声かけ） */
+function homeNews(){
+  let h = "";
+  const nn = nudges.filter(n => n.to===ME() && n.createdAt > (settings.seenNudgesAt||0));
+  if (nn.length){
+    const last = nn.sort((a,b)=>b.createdAt-a.createdAt)[0];
+    h += `<div class="card backup-due"><div style="display:flex;gap:12px;align-items:center"><span style="font-size:30px">💬</span>
+      <div style="min-width:0;flex:1"><div>${whoBadge(last.from)} <span class="muted">から${nn.length>1?`（ほか${nn.length-1}件）`:""}</span></div>
+      <div style="font-weight:700;margin-top:2px">${esc(last.text)}</div></div></div>
+      <div style="height:10px"></div><button class="btn small" data-seennudge style="width:100%">見たよ</button></div>`;
+  }
+  const nf = favs.filter(f => f.author===PARTNER() && f.createdAt > (settings.seenFavsAt||0));
+  if (nf.length){
+    h += `<div class="card" data-go="two" style="cursor:pointer"><div class="song" style="padding:0">${songThumb(nf[0].song)}
+      <div style="min-width:0;flex:1"><div>${whoBadge(PARTNER())}<span class="badge-new">NEW</span></div>
+      <div style="font-weight:700;margin-top:2px">お気に入りの曲を${nf.length}曲追加しました</div><div class="muted">${esc(songLabel(nf[0].song))}</div></div><span class="muted">›</span></div></div>`;
+  }
+  return h;
+}
 function sorted(){ return [...memories].sort((a,b)=> b.date.localeCompare(a.date) || b.createdAt-a.createdAt); }
 function memRow(m){
   const th = m.photos?.[0] ? `<img class="thumb" src="${m.photos[0]}" alt="">` : `<div class="thumb">${m.mood||"💗"}</div>`;
   return `<div class="mem" data-open="${m.id}">${th}<div class="body">
-    <div class="muted">${jp(m.date)}${m.place?" ・ 📍"+esc(m.place):""}</div>
-    <div class="title">${m.mood&&m.photos?.[0]?m.mood+" ":""}${esc(m.title||"無題")}</div>
+    <div class="muted">${whoBadge(m.author)} ${jp(m.date)}${m.place?" ・ 📍"+esc(m.place):""}</div>
+    <div class="title">${m.mood&&m.photos?.[0]?m.mood+" ":""}${esc(m.title||"無題")}${reactLine(m)}</div>
     ${m.songs?.length?`<div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🎵 ${esc(songLabel(m.songs[0]))}</div>`:""}
     <div class="snip">${esc(m.note||"")}</div></div></div>`;
 }
 
+function reactLine(m){
+  const rs = reactions.filter(r => r.memId===m.id);
+  return rs.length ? ` <span style="font-size:13px">${rs.map(r=>esc(r.emoji)).join("")}</span>` : "";
+}
 /* 検索欄は作り直さず、結果部分だけ更新する（日本語入力の変換中に欄が消えないように） */
 function renderList(){
-  return `<input class="search" type="search" placeholder="🔍 タイトル・メモ・場所・曲で検索" value="${esc(query)}" id="q" enterkeyhint="search">
+  const seg = `<div class="seg" style="margin-bottom:12px"><button data-lm="list" class="${listMode==="list"?"on":""}">📖 日記</button><button data-lm="photos" class="${listMode==="photos"?"on":""}">🖼️ 写真</button></div>`;
+  if (listMode==="photos") return seg + renderPhotos();
+  return seg + `<input class="search" type="search" placeholder="🔍 タイトル・メモ・場所・曲で検索" value="${esc(query)}" id="q" enterkeyhint="search">
     <div id="listBody">${listBody()}</div>`;
 }
 function listBody(){
@@ -652,53 +748,93 @@ function renderMap(){
 }
 function renderHealth(){
   const t = todayStr();
-  const sorted = [...health].sort((a,b)=>b.date.localeCompare(a.date));
-  const th = health.find(x=>x.date===t);
-  let h = `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>今日の体調</b>
-      <button class="btn small ${th?"ghost":""}" data-hedit="${t}">${th?"編集":"＋ 記録する"}</button></div>
-    ${th?`<div style="display:flex;gap:12px;align-items:center;margin-top:8px"><span style="font-size:40px">${lv(th.level).e}</span>
-      <div><div style="font-weight:600">${lv(th.level).t}${th.temp?` ・ ${esc(th.temp)}℃`:""}</div>
-      <div class="muted">${esc((th.symptoms||[]).join("・"))}</div></div></div>`:`<div class="muted" style="margin-top:4px">${esc(herName())}の今日の様子を残しておこう</div>`}</div>`;
+  const sortedH = [...health].sort((a,b)=>b.date.localeCompare(a.date) || a.who.localeCompare(b.who));
+  let h = `<div class="card"><b>今日の体調</b>${["her","him"].map(r => {
+      const rec = health.find(x => x.date===t && x.who===r), editable = !rec || canEditHealth(rec);
+      return `<div style="display:flex;align-items:center;gap:10px">${todayHealthRow(r, 36)}<div style="margin-top:10px">${editable
+        ? `<button class="btn small ${rec?"ghost":""}" data-hedit="${t}" data-hwho="${r}">${rec?"編集":"＋ 記録"}</button>`
+        : `<span class="muted" style="font-size:12px">${esc(nameOf(rec.author))}が記録</span>`}</div></div>`; }).join("")}
+    <p class="muted" style="margin:10px 0 0">ふたりとも自分の体調を記録できます。相手が書いた記録は見るだけです。</p></div>`;
   h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b>体調グラフ</b>
-    <div class="seg" style="width:180px">${[7,30,90].map(r=>`<button data-range="${r}" class="${chartRange===r?"on":""}">${r}日</button>`).join("")}</div></div>
+    <div class="seg" style="width:170px">${[7,30,90].map(r=>`<button data-range="${r}" class="${chartRange===r?"on":""}">${r}日</button>`).join("")}</div></div>
+    <div class="seg" style="margin-top:10px">${[["both","ふたり"],["her",nameOf("her")],["him",nameOf("him")]].map(([k,n])=>`<button data-hw="${k}" class="${healthWho===k?"on":""}">${esc(n)}</button>`).join("")}</div>
     <svg id="chart" height="220" role="img" aria-label="体調グラフ"></svg>
-    <div class="muted" id="chartNote"></div></div>`;
+    <div class="legend" id="legend"></div>
+    <div class="muted" id="chartNote" style="margin-top:6px"></div></div>`;
   // お薬
   h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>💊 お薬</b>
     <button class="btn small ghost" id="addMed">＋ 追加</button></div>`;
   if ((settings.meds||[]).length){
-    h += `<div class="muted" style="margin:8px 0 2px">今日の服用（タップで「飲んだ」に）</div>${doseRows()}
+    h += `<div class="muted" style="margin:8px 0 2px">今日の服用（飲む本人がタップで「飲んだ」に）</div>${doseRows()}
       <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px">`;
     for (const m of settings.meds){
-      h += `<div class="ann" style="border:0;padding:6px 0"><div class="left"><div class="t">${esc(m.name)}</div>
+      h += `<div class="ann" style="border:0;padding:6px 0"><div class="left"><div class="t">${esc(m.name)} ${whoBadge(m.who||"her")}</div>
         <div class="muted">毎日 ${m.times.map(esc).join(" / ")}${m.note?" ・ "+esc(m.note):""}</div></div>
         <button class="muted" data-medit="${m.id}">編集</button></div>`;
     }
-    h += `</div><div style="height:10px"></div><button class="btn" id="icsBtn">🔔 iPhoneのカレンダーに通知を登録</button>
-      <p class="muted" style="margin:8px 0 0">お薬の時間ごとに毎日くり返す予定（通知つき）をカレンダーに追加します。お薬や時間を変えたら、カレンダーの古い「お薬の時間」を消してから、もう一度登録してください。</p>`;
+    h += `</div>`;
+    if (settings.meds.some(m => (m.who||"her")===ME()))
+      h += `<div style="height:10px"></div><button class="btn" id="icsBtn">🔔 iPhoneのカレンダーに通知を登録</button>
+      <p class="muted" style="margin:8px 0 0">自分のお薬の時間ごとに、毎日くり返す予定（通知つき）をカレンダーに追加します。お薬や時間を変えたら、カレンダーの古い「お薬の時間」を消してから、もう一度登録してください。</p>`;
+    else h += `<p class="muted" style="margin:10px 0 0">${esc(nameOf(PARTNER()))}のお薬です。飲んでいない時間を過ぎると「💬 声かけ」でひとこと送れます。</p>`;
   } else {
-    h += `<p class="muted">お薬の名前と飲む時間（複数OK）を登録すると、ホームに「今日のお薬」が出て、iPhoneのカレンダー通知も設定できます。</p>`;
+    h += `<p class="muted">お薬の名前と飲む時間（複数OK）を登録すると、ホームに「今日のお薬」が出ます。飲む本人はカレンダー通知も設定できます。</p>`;
   }
   h += `</div>`;
   // 履歴
   h += `<div class="card"><b>記録</b>`;
-  if (!sorted.length) h += `<p class="muted">まだ記録がありません</p>`;
-  for (const r of sorted.slice(0,60)){
-    h += `<div class="hrow" data-hedit="${r.date}"><span class="e">${lv(r.level).e}</span><div style="min-width:0;flex:1">
-      <div><b>${jpShort(r.date)}</b> <span class="muted">${lv(r.level).t}${r.temp?` ・ ${esc(r.temp)}℃`:""}</span></div>
+  if (!sortedH.length) h += `<p class="muted">まだ記録がありません</p>`;
+  for (const r of sortedH.slice(0,80)){
+    h += `<div class="hrow" ${canEditHealth(r)?`data-hedit="${r.date}" data-hwho="${r.who}"`:""}><span class="e">${lv(r.level).e}</span><div style="min-width:0;flex:1">
+      <div><b>${jpShort(r.date)}</b> ${whoBadge(r.who)} <span class="muted">${lv(r.level).t}${r.temp?` ・ ${esc(r.temp)}℃`:""}</span></div>
       ${(r.symptoms||[]).length?`<div class="muted">${esc(r.symptoms.join("・"))}</div>`:""}
-      ${r.note?`<div style="font-size:14px;white-space:pre-wrap">${esc(r.note)}</div>`:""}</div></div>`;
+      ${r.note?`<div style="font-size:14px;white-space:pre-wrap">${esc(r.note)}</div>`:""}
+      ${r.author && r.author!==r.who?`<div class="muted" style="font-size:11px">記録：${esc(nameOf(r.author))}</div>`:""}</div></div>`;
   }
   return h + `</div>`;
 }
+
+/* ========== ふたりタブ：やりたいこと・ふたりの曲・声かけ ========== */
+function renderTwo(){
+  const st = wishStats();
+  const mine = wishes.filter(w=>w.author===ME()).length, theirs = wishes.filter(w=>w.author===PARTNER()).length;
+  let h = wishHomeCard().replace("今日ふたりでなにする？","ふたりでやりたいこと") .replace(`<div class="muted" style="margin-top:2px">`, `<div class="muted" style="margin-top:2px">${wishes.length?`${esc(nameOf(ME()))} ${mine}個 ・ ${esc(nameOf(PARTNER()))} ${theirs}個 ・ `:""}`);
+  // ふたりの曲
+  const list = [...favs].sort((a,b)=>b.createdAt-a.createdAt);
+  h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>🎵 ふたりの曲</b>
+    <button class="btn small ghost" id="addFav">＋ 曲を追加</button></div>
+    <p class="muted" style="margin:4px 0 4px">お気に入りの曲を追加すると、相手のアプリにも表示されます。</p>
+    ${list.length ? list.map((f,i)=>`<div class="song" data-fav="${f.id}" style="cursor:pointer;${i?"border-top:1px solid var(--line)":""}">${songThumb(f.song)}
+      <div class="info"><div class="st">${esc(f.song.title)}${f.author===PARTNER() && f.createdAt > (settings.seenFavsAt||0) ? `<span class="badge-new">NEW</span>`:""}</div>
+      <div class="sa">${esc(f.song.artist||"")}</div><div style="margin-top:2px">${whoBadge(f.author)} ${f.note?`<span class="muted">「${esc(f.note)}」</span>`:""}</div></div>
+      ${f.song.preview?`<button class="play" data-fp="${f.id}" aria-label="試聴">▶</button>`:""}</div>`).join("")
+      : `<p class="muted">まだありません</p>`}</div>`;
+  // 声かけ
+  const ns = [...nudges].sort((a,b)=>b.createdAt-a.createdAt).slice(0,30);
+  h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>💬 声かけ</b>
+    <button class="btn small ghost" data-nudge="" data-to="${PARTNER()}">＋ 送る</button></div>
+    ${ns.length ? ns.map((n,i)=>`<div class="nudge ${n.from===ME()?"mine":""} ${i?"":"first"}"><div class="bub"><div style="font-weight:600">${esc(n.text)}</div>
+      <div class="muted" style="font-size:11px">${whoBadge(n.from)} → ${esc(nameOf(n.to))} ・ ${new Date(n.createdAt).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}${n.from===ME() && Sync.pending ? " ・ 送信待ち":""}</div></div></div>`).join("")
+      : `<p class="muted">「お薬飲んだ？」などのひとことを送れます。</p>`}
+    <p class="muted" style="margin:8px 0 0;font-size:12px">今はまだクラウドにつながっていないので、相手のiPhoneには届きません。クラウド連携を入れると、相手に通知で届くようになります。</p></div>`;
+  return h;
+}
+
 function renderSettings(){
   const s = settings;
-  let h = `<div class="card"><b>ふたりのこと</b>
-    <div class="row"><div><label>自分の名前</label><input id="s_me" value="${esc(s.me)}" placeholder="名前を入力"></div>
-    <div><label>彼女の名前</label><input id="s_her" value="${esc(s.her)}" placeholder="名前を入力"></div></div>
+  let h = `<div class="card"><b>👤 アカウント</b>
+    <div class="ann first"><div class="left"><div class="t">${roleIcon(ME())} ${esc(nameOf(ME()))}（${roleLabel(ME())}）</div>
+      <div class="muted">相手：${roleIcon(PARTNER())} ${esc(nameOf(PARTNER()))}（${roleLabel(PARTNER())}）</div></div></div>
+    <div class="ann"><div class="left"><div class="t">☁️ クラウド連携</div><div class="muted">準備中 ・ 送信待ちの変更 ${Sync.pending}件</div></div></div>
+    <p class="muted" style="margin:6px 0 10px">クラウド連携を入れると、相手のiPhoneと日記・やりたいこと・曲・体調・声かけがつながります。それまでは、このiPhoneの中だけで動きます。</p>
+    <button class="btn ghost" id="switchRole">${roleIcon(PARTNER())} ${esc(nameOf(PARTNER()))}の画面を見てみる</button>
+    <p class="muted" style="margin:6px 0 0;font-size:12px">相手側からどう見えるか確認するための切り替えです。いつでも戻せます。</p></div>`;
+  h += `<div class="card"><b>ふたりのこと</b>
+    <div class="row"><div><label>彼氏の名前</label><input id="s_him" value="${esc(s.names?.him)}" placeholder="名前を入力"></div>
+    <div><label>彼女の名前</label><input id="s_her" value="${esc(s.names?.her)}" placeholder="名前を入力"></div></div>
     <label>付き合い始めた日</label><input type="date" id="s_start" value="${esc(s.start)}">
-    <div class="row"><div><label>彼女の誕生日</label><input type="date" id="s_hb" value="${esc(s.herBirthday)}"></div>
-    <div><label>自分の誕生日</label><input type="date" id="s_mb" value="${esc(s.myBirthday)}"></div></div>
+    <div class="row"><div><label>彼氏の誕生日</label><input type="date" id="s_bhim" value="${esc(s.birthdays?.him)}"></div>
+    <div><label>彼女の誕生日</label><input type="date" id="s_bher" value="${esc(s.birthdays?.her)}"></div></div>
     <div style="height:14px"></div><button class="btn" id="saveSettings">保存</button></div>`;
   h += `<div class="card"><b>🎨 テーマカラー</b>
     <div class="swatches">${Object.entries(THEMES).map(([k,t])=>`<button data-color="${k}" class="${s.color===k?"on":""}" style="background:${isDark()?t.d[0]:t.l[0]}" aria-label="${t.name}"></button>`).join("")}</div>
@@ -740,47 +876,52 @@ function drawChart(){
   const svg = $("#chart"); if (!svg) return;
   const W = svg.clientWidth || 340, H = 220, padL = 34, padR = 12, padT = 16, padB = 28;
   const end = parse(todayStr()), start = new Date(end); start.setDate(start.getDate() - (chartRange-1));
-  const pts = health.filter(r => { const d=parse(r.date); return d>=start && d<=end; })
-    .sort((a,b)=>a.date.localeCompare(b.date));
+  const inRange = r => { const d=parse(r.date); return d>=start && d<=end; };
+  const whos = healthWho==="both" ? ["her","him"] : [healthWho];
   const x = d => padL + (daysBetween(start, parse(d)) / Math.max(1,chartRange-1)) * (W-padL-padR);
   const y = v => padT + (5 - v) / 4 * (H-padT-padB);
   const cs = getComputedStyle(document.documentElement);
-  const acc = cs.getPropertyValue("--accent").trim(), line = cs.getPropertyValue("--line").trim(), sub = cs.getPropertyValue("--sub").trim();
+  const col = {her: cs.getPropertyValue("--accent").trim(), him: cs.getPropertyValue("--him").trim()};
+  const line = cs.getPropertyValue("--line").trim(), sub = cs.getPropertyValue("--sub").trim();
   let g = "";
   for (const L of LEVELS){
     g += `<line x1="${padL}" x2="${W-padR}" y1="${y(L.v)}" y2="${y(L.v)}" stroke="${line}" stroke-width="1"/>`;
     g += `<text x="${padL-8}" y="${y(L.v)}" font-size="15" text-anchor="end" dominant-baseline="central">${L.e}</text>`;
   }
-  // 日付ラベル
   const ticks = chartRange===7 ? 7 : 4;
   for (let i=0;i<ticks;i++){
     const d = new Date(start); d.setDate(d.getDate() + Math.round(i*(chartRange-1)/(ticks-1)));
     g += `<text x="${x(ymd(d))}" y="${H-8}" font-size="11" fill="${sub}" text-anchor="${i===0?"start":i===ticks-1?"end":"middle"}">${d.getMonth()+1}/${d.getDate()}</text>`;
   }
-  if (pts.length > 1){
-    // 記録が3日以上あいたら線を切る
-    let path = "";
-    pts.forEach((p,i) => {
-      const gap = i>0 && daysBetween(parse(pts[i-1].date), parse(p.date)) > 3;
-      path += `${i===0||gap?"M":"L"}${x(p.date).toFixed(1)},${y(p.level).toFixed(1)} `;
-    });
-    g += `<path d="${path}" fill="none" stroke="${acc}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
-  }
-  const big = chartRange <= 30;
-  for (const p of pts){
-    if (big) g += `<text x="${x(p.date)}" y="${y(p.level)}" font-size="${chartRange===7?22:16}" text-anchor="middle" dominant-baseline="central">${lv(p.level).e}</text>`;
-    else g += `<circle cx="${x(p.date)}" cy="${y(p.level)}" r="3.5" fill="${acc}"/>`;
-  }
+  const notes = [];
+  whos.forEach((w, wi) => {
+    const pts = health.filter(r => r.who===w && inRange(r)).sort((a,b)=>a.date.localeCompare(b.date));
+    // ふたり表示のときは少しずらして重ならないように
+    const off = whos.length>1 ? (wi ? 2.5 : -2.5) : 0;
+    if (pts.length > 1){
+      let path = "";
+      pts.forEach((p,i) => {
+        const gap = i>0 && daysBetween(parse(pts[i-1].date), parse(p.date)) > 3;
+        path += `${i===0||gap?"M":"L"}${x(p.date).toFixed(1)},${(y(p.level)+off).toFixed(1)} `;
+      });
+      g += `<path d="${path}" fill="none" stroke="${col[w]}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" ${whos.length>1&&w==="him"?'stroke-dasharray="6 4"':""}/>`;
+    }
+    const emoji = whos.length===1 && chartRange <= 30;
+    for (const p of pts){
+      if (emoji) g += `<text x="${x(p.date)}" y="${y(p.level)}" font-size="${chartRange===7?22:16}" text-anchor="middle" dominant-baseline="central">${lv(p.level).e}</text>`;
+      else g += `<circle cx="${x(p.date)}" cy="${y(p.level)+off}" r="${chartRange<=30?4.5:3}" fill="${col[w]}" stroke="var(--card)" stroke-width="1.5"/>`;
+    }
+    if (pts.length){
+      const avg = pts.reduce((s,p)=>s+p.level,0)/pts.length, bad = pts.filter(p=>p.level<=2).length;
+      const sym = {}; pts.forEach(p=>(p.symptoms||[]).forEach(s=>sym[s]=(sym[s]||0)+1));
+      const top = Object.entries(sym).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([k,v])=>`${k}(${v})`).join("、");
+      notes.push(`${nameOf(w)}：記録${pts.length}日 ・ 平均 ${lv(Math.round(avg)).e} ${avg.toFixed(1)} ・ 悪い日 ${bad}日${top?" ・ "+top:""}`);
+    }
+  });
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.innerHTML = g;
-  const note = $("#chartNote");
-  if (pts.length){
-    const avg = pts.reduce((s,p)=>s+p.level,0)/pts.length;
-    const bad = pts.filter(p=>p.level<=2).length;
-    const sym = {}; pts.forEach(p=>(p.symptoms||[]).forEach(s=>sym[s]=(sym[s]||0)+1));
-    const top = Object.entries(sym).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>`${k}(${v})`).join("、");
-    note.textContent = `記録${pts.length}日 ・ 平均 ${lv(Math.round(avg)).e} ${avg.toFixed(1)} ・ 体調が悪い日 ${bad}日${top?" ・ 多い症状："+top:""}`;
-  } else note.textContent = "この期間の記録はまだありません";
+  $("#legend").innerHTML = whos.map(w => `<span><i style="background:${col[w]}"></i>${esc(nameOf(w))}</span>`).join("");
+  $("#chartNote").innerHTML = notes.length ? notes.map(esc).join("<br>") : "この期間の記録はまだありません";
 }
 
 /* ========== map ========== */
@@ -869,6 +1010,9 @@ function bindView(){
   v.querySelectorAll("[data-wdraw]").forEach(b => b.onclick = () => openDraw());
   v.querySelectorAll("[data-wlist]").forEach(b => b.onclick = openWishList);
   v.querySelectorAll("[data-dose]").forEach(b => b.onclick = async e => { e.stopPropagation(); await toggleDose(b.dataset.dose); render(); });
+  v.querySelectorAll("[data-nudge]").forEach(b => b.onclick = e => { e.stopPropagation(); openNudge(b.dataset.to || PARTNER(), b.dataset.nudge); });
+  v.querySelectorAll("[data-seennudge]").forEach(b => b.onclick = async () => { settings.seenNudgesAt = Date.now(); await saveSettings(); render(); });
+  v.querySelectorAll("[data-lm]").forEach(b => b.onclick = () => { listMode = b.dataset.lm; render(); });
   const q = $("#q");
   if (q) q.addEventListener("input", () => {
     query = q.value;
@@ -876,7 +1020,7 @@ function bindView(){
     lb.querySelectorAll("[data-open]").forEach(el => el.onclick = () => openDetail(el.dataset.open));
   });
   if (tab==="map") initBigMap();
-  if (tab==="photos"){
+  if (tab==="list" && listMode==="photos"){
     const items = []; for (const m of sorted()) (m.photos||[]).forEach(p=>items.push({src:p, memId:m.id}));
     v.querySelectorAll("[data-gi]").forEach(img => img.onclick = () => openViewer(items, Number(img.dataset.gi)));
   }
@@ -884,16 +1028,25 @@ function bindView(){
     drawChart();
     v.querySelectorAll("[data-range]").forEach(b => b.onclick = () => { chartRange = Number(b.dataset.range);
       v.querySelectorAll("[data-range]").forEach(x=>x.classList.toggle("on", x===b)); drawChart(); });
-    v.querySelectorAll("[data-hedit]").forEach(el => el.onclick = () => openHealthEditor(el.dataset.hedit));
+    v.querySelectorAll("[data-hedit]").forEach(el => el.onclick = () => openHealthEditor(el.dataset.hedit, el.dataset.hwho));
+    v.querySelectorAll("[data-hw]").forEach(b => b.onclick = () => { healthWho = b.dataset.hw;
+      v.querySelectorAll("[data-hw]").forEach(x=>x.classList.toggle("on", x===b)); drawChart(); });
     $("#addMed").onclick = () => openMedEditor(null);
     v.querySelectorAll("[data-medit]").forEach(b => b.onclick = () => openMedEditor(b.dataset.medit));
     const ib = $("#icsBtn"); if (ib) ib.onclick = exportICS;
   }
+  if (tab==="two"){
+    $("#addFav").onclick = () => openSongPicker(song => setTimeout(()=>openFavEditor(song), 280));
+    v.querySelectorAll("[data-fav]").forEach(el => el.onclick = () => openFavDetail(el.dataset.fav));
+    v.querySelectorAll("[data-fp]").forEach(b => b.onclick = e => { e.stopPropagation(); const f = favs.find(x=>x.id===b.dataset.fp); togglePreview(b, f.song.preview, null, f.song); });
+    // 見たので、相手の新着の印は次から消す
+    if (favs.some(f => f.author===PARTNER() && f.createdAt > (settings.seenFavsAt||0))){ settings.seenFavsAt = Date.now(); saveSettings(); }
+  }
   if (tab==="settings"){
     $("#saveSettings").onclick = async () => {
-      Object.assign(settings, { me:$("#s_me").value.trim(), her:$("#s_her").value.trim(), start:$("#s_start").value,
-        herBirthday:$("#s_hb").value, myBirthday:$("#s_mb").value });
-      await KV.set("settings", settings); toast("保存しました");
+      Object.assign(settings, { names:{him:$("#s_him").value.trim(), her:$("#s_her").value.trim()}, start:$("#s_start").value,
+        birthdays:{him:$("#s_bhim").value, her:$("#s_bher").value} });
+      await saveSettings(true); toast("保存しました");
     };
     v.querySelectorAll("[data-color]").forEach(b => b.onclick = async () => { settings.color = b.dataset.color; applyTheme(); await KV.set("settings", settings); render(); });
     v.querySelectorAll("[data-mode]").forEach(b => b.onclick = async () => { settings.mode = b.dataset.mode; applyTheme(); await KV.set("settings", settings); render(); });
@@ -907,17 +1060,23 @@ function bindView(){
       if (!confirm("この記念日を削除しますか？")) return;
       settings.custom.splice(Number(b.dataset.delcustom),1); await KV.set("settings", settings); render();
     });
+    $("#switchRole").onclick = async () => {
+      settings.role = PARTNER(); await saveSettings(); render(); toast(`${nameOf(ME())}の画面にしました`);
+    };
     $("#exportBtn").onclick = exportData;
     v.querySelectorAll("[data-every]").forEach(b => b.onclick = async () => { settings.backupEvery = Number(b.dataset.every); await KV.set("settings", settings); render(); });
     $("#importBtn").onclick = () => $("#importInput").click();
     $("#wipeBtn").onclick = async () => {
       if (!confirm("本当にすべての思い出・体調・設定を削除しますか？\n（元に戻せません）")) return;
       if (!confirm("最終確認：削除してよいですか？")) return;
-      await Mem.clear(); await Health.clear(); settings = {...DEFAULT_SETTINGS}; medlog = {};
-      await KV.set("settings", settings); await KV.set("medlog", medlog); wishes=[]; await KV.set("wishes", wishes); memories=[]; health=[]; applyTheme(); render(); toast("削除しました");
+      for (const st of [Mem, Health, OldHealth, Wish, Fav, React_, Nudge]) await st.clear();
+      await tx("outbox","readwrite", s => { s.clear(); }); Sync.pending = 0;
+      const role = settings.role; settings = {...DEFAULT_SETTINGS, role}; medlog = {};
+      await KV.set("settings", settings); await KV.set("medlog", medlog); await KV.set("wishes", []);
+      memories=[]; health=[]; wishes=[]; favs=[]; reactions=[]; nudges=[]; applyTheme(); render(); toast("削除しました");
     };
     if (navigator.storage?.estimate) navigator.storage.estimate().then(e => {
-      const u = $("#usage"); if (u) u.textContent = `使用中：約${(e.usage/1048576).toFixed(1)}MB ・ 思い出${memories.length}件 ・ 体調${health.length}日`;
+      const u = $("#usage"); if (u) u.textContent = `使用中：約${(e.usage/1048576).toFixed(1)}MB ・ 思い出${memories.length}件 ・ 体調${health.length}件`;
     });
   }
 }
@@ -987,13 +1146,14 @@ async function saveDraft(){
   draft.place = $("#e_place").value.trim();
   draft.note = $("#e_note").value;
   if (!draft.title && !draft.note && !draft.photos.length) return toast("タイトル・メモ・写真のどれかを入れてね");
-  draft.updatedAt = Date.now();
+  if (!canEdit(draft)) return toast("相手の日記は編集できません");
+  stamp(draft);
   try { await Mem.put(draft); } catch(err){ return alert("保存できませんでした：" + err.message); }
   const i = memories.findIndex(x=>x.id===draft.id);
   if (i>=0) memories[i]=draft; else memories.push(draft);
   if (pendingWish){
     const w = wishes.find(x=>x.id===pendingWish);
-    if (w){ w.done = true; w.doneAt = draft.date; w.memId = draft.id; await saveWishes(); }
+    if (w){ await setWishDone(w, true, draft.id); w.doneAt = draft.date; await saveWish(w); }
     pendingWish = null;
   }
   draft = null;
@@ -1001,9 +1161,10 @@ async function saveDraft(){
 }
 function openDetail(id){
   const m = memories.find(x=>x.id===id); if (!m) return;
-  openSheet(`<div class="sheet-head"><button id="closeDt">閉じる</button><b></b><button id="editDt">編集</button></div>
+  const mine = canEdit(m);
+  openSheet(`<div class="sheet-head"><button id="closeDt">閉じる</button><b></b>${mine?`<button id="editDt">編集</button>`:`<span style="width:40px"></span>`}</div>
     <div class="detail">
-      <div class="muted">${jp(m.date)} ・ ${daysAgo(m.date)}</div>
+      <div class="muted">${whoBadge(m.author)} ${jp(m.date)} ・ ${daysAgo(m.date)}</div>
       <h2>${m.mood?m.mood+" ":""}${esc(m.title||"無題")}</h2>
       ${m.place||m.lat!=null?`<button class="chip" id="dtPlace">📍 ${esc(m.place||"地図で見る")}${m.lat!=null?" ›":""}</button>`:""}
       ${wishes.some(w=>w.memId===m.id)?`<span class="chip">🃏 やりたいことをかなえた</span>`:""}
@@ -1011,8 +1172,9 @@ function openDetail(id){
       ${carousel(m.photos||[])}
       <div class="note">${esc(m.note||"")}</div>
       ${songPlayers(m.songs)}
+      ${reactBlock(m)}
       <div style="height:28px"></div>
-      <button class="btn danger" id="delDt">この思い出を削除</button>
+      ${mine?`<button class="btn danger" id="delDt">この思い出を削除</button>`:`<div class="readonly">${roleIcon(m.author)} ${esc(nameOf(m.author))}の日記です。見ることとリアクションだけできます。</div>`}
     </div>`);
   $("#closeDt").onclick = () => { stopPreview(); closeSheet(); };
   $("#sheet").querySelectorAll("[data-pv]").forEach(b => b.onclick = () => {
@@ -1020,14 +1182,29 @@ function openDetail(id){
     Object.defineProperty(sg, "_save", {value:() => Mem.put(m), configurable:true, enumerable:false});
     togglePreview(b, sg.preview, $("#sbar"+i), sg);
   });
-  $("#editDt").onclick = () => { stopPreview(); closeSheet(); setTimeout(()=>openEditor(m), 260); };
+  if (mine) $("#editDt").onclick = () => { stopPreview(); closeSheet(); setTimeout(()=>openEditor(m), 260); };
+  $("#sheet").querySelectorAll("[data-react]").forEach(b => b.onclick = async () => { await toggleReaction(m, b.dataset.react); openDetail(m.id); render(); });
   const dp = $("#dtPlace");
   if (dp && m.lat!=null) dp.onclick = () => { focusMemId = m.id; closeSheet(); setTab("map"); };
-  $("#delDt").onclick = async () => {
+  if (mine) $("#delDt").onclick = async () => {
     if (!confirm("この思い出を削除しますか？")) return;
-    await Mem.del(id); memories = memories.filter(x=>x.id!==id); closeSheet(); render(); toast("削除しました");
+    await Mem.remove(m); memories = memories.filter(x=>x.id!==id); closeSheet(); render(); toast("削除しました");
   };
   bindCarousel($("#sheet"), i => openViewer((m.photos||[]).map(p=>({src:p})), i));
+}
+/* 日記へのリアクション：相手の日記に絵文字で反応できる（自分の日記には相手の反応が表示される） */
+const REACTS = ["❤️","🥹","😂","👏","🔥"];
+function reactBlock(m){
+  const rs = reactions.filter(r => r.memId===m.id);
+  if (canEdit(m)) return rs.length ? rs.map(r => `<div class="gotreact">${whoBadge(r.by)} <span style="font-size:20px">${esc(r.emoji)}</span></div>`).join(" ") : "";
+  const mineR = rs.find(r => r.by===ME());
+  return `<div class="react"><span class="muted" style="font-size:13px">リアクション</span>${REACTS.map(e=>`<button data-react="${e}" class="${mineR?.emoji===e?"on":""}">${e}</button>`).join("")}</div>`;
+}
+async function toggleReaction(m, emoji){
+  const id = `${m.id}@${ME()}`, cur = reactions.find(r => r.id===id);
+  reactions = reactions.filter(r => r.id!==id);
+  if (cur && cur.emoji===emoji){ await React_.remove(cur); return; }
+  const r = stamp({id, memId:m.id, by:ME(), emoji}); reactions.push(r); await React_.put(r);
 }
 function daysAgo(s){
   const n = daysBetween(parse(s), new Date());
@@ -1035,20 +1212,29 @@ function daysAgo(s){
   return `${Math.floor(n/365)}年前`;
 }
 
-/* 体調の記録 */
-function openHealthEditor(date){
-  const cur = health.find(x=>x.date===date);
-  const d = cur ? JSON.parse(JSON.stringify(cur)) : {date, level:0, symptoms:[], temp:"", note:""};
-  openSheet(`<div class="sheet-head"><button id="hCancel">キャンセル</button><b>${esc(herName())}の体調</b><button id="hSave">保存</button></div>
+/* 体調の記録（ふたりとも記録できる。相手が書いた記録は編集できない） */
+function openHealthEditor(date, who){
+  who = who || ME();
+  const cur = health.find(x => x.date===date && x.who===who);
+  if (cur && !canEditHealth(cur)) return toast("相手が書いた記録は編集できません");
+  const d = cur ? JSON.parse(JSON.stringify(cur)) : {date, who, level:0, symptoms:[], temp:"", note:""};
+  openSheet(`<div class="sheet-head"><button id="hCancel">キャンセル</button><b>体調を記録</b><button id="hSave">保存</button></div>
+    <label>だれの体調？</label>
+    <div class="seg" id="h_who">${["her","him"].map(r=>`<button data-w="${r}" class="${d.who===r?"on":""}" ${cur?"disabled":""}>${roleIcon(r)} ${esc(nameOf(r))}${r===ME()?"（自分）":""}</button>`).join("")}</div>
     <label>日付</label><input type="date" id="h_date" value="${esc(d.date)}">
     <label>調子はどう？</label>
     <div class="levels" id="h_lv">${LEVELS.map(L=>`<button data-v="${L.v}" class="${d.level===L.v?"on":""}"><span class="e">${L.e}</span>${L.t}</button>`).join("")}</div>
     <label>気になること（いくつでも）</label>
     <div class="chips" id="h_sym">${SYMPTOMS.map(s=>`<button data-s="${s}" class="${d.symptoms.includes(s)?"on":""}">${s}</button>`).join("")}</div>
     <label>体温（わかれば）</label><input id="h_temp" type="number" inputmode="decimal" step="0.1" min="34" max="42" placeholder="例：36.8" value="${esc(d.temp)}">
-    <label>メモ</label><textarea id="h_note" placeholder="例：朝から頭が痛そう。早めに帰った">${esc(d.note)}</textarea>
+    <label>メモ</label><textarea id="h_note" placeholder="例：朝から頭が痛い。早めに寝る">${esc(d.note)}</textarea>
     <div style="height:16px"></div><button class="btn" id="hSave2">保存</button>
-    ${cur?`<div style="height:12px"></div><button class="btn danger" id="hDel">この日の記録を削除</button>`:""}`);
+    ${cur && canEdit(cur)?`<div style="height:12px"></div><button class="btn danger" id="hDel">この記録を削除</button>`:""}`);
+  if (!cur) $("#h_who").querySelectorAll("button").forEach(b => b.onclick = () => {
+    const other = health.find(x => x.date===($("#h_date").value||date) && x.who===b.dataset.w);
+    if (other && !canEditHealth(other)) return toast(`${nameOf(b.dataset.w)}が書いた記録があります`);
+    d.who = b.dataset.w; $("#h_who").querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===b));
+  });
   $("#h_lv").querySelectorAll("button").forEach(b => b.onclick = () => {
     d.level = Number(b.dataset.v); $("#h_lv").querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===b));
   });
@@ -1059,29 +1245,35 @@ function openHealthEditor(date){
   $("#hCancel").onclick = closeSheet;
   $("#hSave").onclick = $("#hSave2").onclick = async () => {
     if (!d.level) return toast("調子の顔をえらんでね");
-    const newDate = $("#h_date").value || date;
-    const rec = {date:newDate, level:d.level, symptoms:d.symptoms, temp:$("#h_temp").value.trim(), note:$("#h_note").value, updatedAt:Date.now()};
-    if (cur && newDate !== cur.date){ await Health.del(cur.date); health = health.filter(x=>x.date!==cur.date); }
+    const newDate = $("#h_date").value || date, id = `${newDate}@${d.who}`;
+    const clash = health.find(x => x.id===id && x.id!==cur?.id);
+    if (clash && !canEditHealth(clash)) return toast("その日は相手が書いた記録があります");
+    const rec = stamp({...(clash||{}), id, date:newDate, who:d.who, level:d.level, symptoms:d.symptoms, temp:$("#h_temp").value.trim(), note:$("#h_note").value,
+      author: cur?.author || clash?.author || ME(), editedBy: ME(), createdAt: cur?.createdAt || clash?.createdAt});
+    if (cur && cur.id !== id){ await Health.remove(cur); health = health.filter(x=>x.id!==cur.id); }
     await Health.put(rec);
-    health = health.filter(x=>x.date!==newDate); health.push(rec);
+    health = health.filter(x=>x.id!==id); health.push(rec);
     closeSheet(); render(); toast("記録しました");
   };
   const del = $("#hDel");
   if (del) del.onclick = async () => {
-    if (!confirm("この日の体調記録を削除しますか？")) return;
-    await Health.del(cur.date); health = health.filter(x=>x.date!==cur.date); closeSheet(); render();
+    if (!confirm("この体調記録を削除しますか？")) return;
+    await Health.remove(cur); health = health.filter(x=>x.id!==cur.id); closeSheet(); render();
   };
 }
 
 /* お薬の登録 */
 function openMedEditor(id){
   const cur = (settings.meds||[]).find(m=>m.id===id);
-  const d = cur ? JSON.parse(JSON.stringify(cur)) : {id:uid(), name:"", times:[], note:""};
+  const d = cur ? JSON.parse(JSON.stringify(cur)) : {id:uid(), name:"", times:[], note:"", who:"her"};
+  d.who = d.who || "her";
   const drawTimes = () => {
     $("#m_times").innerHTML = d.times.length ? d.times.map((t,i)=>`<span>${esc(t)}<button data-rt="${i}" aria-label="削除">✕</button></span>`).join("") : `<span class="muted" style="background:none;padding:0">まだありません</span>`;
     $("#m_times").querySelectorAll("[data-rt]").forEach(b => b.onclick = () => { d.times.splice(Number(b.dataset.rt),1); drawTimes(); });
   };
   openSheet(`<div class="sheet-head"><button id="mCancel">キャンセル</button><b>${cur?"お薬を編集":"お薬を追加"}</b><button id="mSave">保存</button></div>
+    <label>だれのお薬？</label>
+    <div class="seg" id="m_who">${["her","him"].map(r=>`<button data-w="${r}" class="${d.who===r?"on":""}">${roleIcon(r)} ${esc(nameOf(r))}</button>`).join("")}</div>
     <label>お薬の名前</label><input id="m_name" value="${esc(d.name)}" placeholder="例：ピル、鉄剤、漢方">
     <label>飲む時間（毎日・いくつでも）</label>
     <div class="placebox"><input type="time" id="m_t" value="08:00"><button id="m_addt">＋ 時間を追加</button></div>
@@ -1090,6 +1282,7 @@ function openMedEditor(id){
     <div style="height:16px"></div><button class="btn" id="mSave2">保存</button>
     ${cur?`<div style="height:12px"></div><button class="btn danger" id="mDel">このお薬を削除</button>`:""}`);
   drawTimes();
+  $("#m_who").querySelectorAll("button").forEach(b => b.onclick = () => { d.who = b.dataset.w; $("#m_who").querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===b)); });
   $("#m_addt").onclick = () => {
     const t = $("#m_t").value; if (!t) return;
     if (!d.times.includes(t)) d.times.push(t); d.times.sort(); drawTimes();
@@ -1100,14 +1293,63 @@ function openMedEditor(id){
     if (!d.name) return toast("お薬の名前を入れてね");
     if (!d.times.length) { const t=$("#m_t").value; if (t) d.times.push(t); else return toast("時間を追加してね"); }
     settings.meds = (settings.meds||[]).filter(m=>m.id!==d.id).concat([d]);
-    await KV.set("settings", settings); markChanged(); closeSheet(); render();
+    await saveSettings(true); closeSheet(); render();
     toast(cur ? "保存しました（カレンダーも登録し直してね）" : "追加しました");
   };
   const del = $("#mDel");
   if (del) del.onclick = async () => {
     if (!confirm("このお薬を削除しますか？")) return;
-    settings.meds = settings.meds.filter(m=>m.id!==d.id); await KV.set("settings", settings); closeSheet(); render();
+    settings.meds = settings.meds.filter(m=>m.id!==d.id); await saveSettings(true); closeSheet(); render();
   };
+}
+
+/* ========== 声かけ（例：彼氏から「お薬飲んだ？」） ==========
+   今は送信待ちとして保存するだけ。クラウド連携後に Sync.push で相手へ届け、Web Push で通知する予定 */
+const NUDGES = ["お薬の時間だよ💊","お薬飲んだ？","無理しないでね","今日もおつかれさま","大好きだよ"];
+function openNudge(to, medName=""){
+  const s2 = $("#sheet2");
+  const presets = medName ? [`${medName}の時間だよ💊`, "お薬飲んだ？", ...NUDGES.slice(2)] : NUDGES;
+  s2.innerHTML = `<div class="sheet-head"><button id="ngClose">閉じる</button><b>${esc(nameOf(to))}に声かけ</b><span style="width:40px"></span></div>
+    <div class="chips">${presets.map((t,i)=>`<button data-np="${i}">${esc(t)}</button>`).join("")}</div>
+    <label>自分の言葉で</label><div class="placebox"><input id="ngText" placeholder="ひとこと" enterkeyhint="send"><button id="ngSend">送る</button></div>
+    <p class="muted">クラウド連携までは「送信待ち」として保存され、連携後に${esc(nameOf(to))}のiPhoneへ届きます。</p>`;
+  const close = () => s2.classList.remove("open");
+  const send = async text => {
+    if (!text) return toast("ひとこと入れてね");
+    const n = stamp({id:uid(), from:ME(), to, text, kind: medName ? "med" : "msg"});
+    nudges.push(n); await Nudge.put(n); close(); render(); toast("送信待ちに入れました（連携後に届きます）");
+  };
+  s2.querySelectorAll("[data-np]").forEach(b => b.onclick = () => send(presets[Number(b.dataset.np)]));
+  $("#ngSend").onclick = () => send($("#ngText").value.trim());
+  $("#ngText").onkeydown = e => { if (e.key==="Enter" && !e.isComposing){ e.preventDefault(); send($("#ngText").value.trim()); } };
+  $("#ngClose").onclick = close;
+  s2.scrollTop = 0; requestAnimationFrame(()=>s2.classList.add("open"));
+}
+
+/* ========== ふたりの曲（お気に入り） ========== */
+function openFavEditor(song){
+  openSheet(`<div class="sheet-head"><button id="fvCancel">キャンセル</button><b>ふたりの曲に追加</b><button id="fvSave">追加</button></div>
+    <div class="song">${songThumb(song)}<div class="info"><div class="st">${esc(song.title)}</div><div class="sa">${esc(song.artist||"")}</div></div></div>
+    <label>ひとこと（なくてもOK）</label><input id="fvNote" placeholder="例：最近ずっと聴いてる！">
+    <div style="height:16px"></div><button class="btn" id="fvSave2">追加</button>`);
+  $("#fvCancel").onclick = closeSheet;
+  $("#fvSave").onclick = $("#fvSave2").onclick = async () => {
+    const f = stamp({id:uid(), song, note:$("#fvNote").value.trim()});
+    favs.push(f); await Fav.put(f); closeSheet(); render(); toast("ふたりの曲に追加しました");
+  };
+}
+function openFavDetail(id){
+  const f = favs.find(x=>x.id===id); if (!f) return;
+  openSheet(`<div class="sheet-head"><button id="fdClose">閉じる</button><b>ふたりの曲</b><span style="width:40px"></span></div>
+    <div>${whoBadge(f.author)} <span class="muted">が ${jp(ymd(new Date(f.createdAt)))} に追加</span></div>
+    ${f.note?`<div class="readonly" style="font-size:15px">「${esc(f.note)}」</div>`:""}
+    ${songPlayers([f.song]).replace("🎵 この日の曲","")}
+    <div style="height:24px"></div>
+    ${canEdit(f)?`<button class="btn danger" id="fdDel">リストから外す</button>`:""}`);
+  $("#fdClose").onclick = () => { stopPreview(); closeSheet(); };
+  $("#sheet").querySelectorAll("[data-pv]").forEach(b => b.onclick = () => togglePreview(b, f.song.preview, $("#sbar0"), f.song));
+  const del = $("#fdDel");
+  if (del) del.onclick = async () => { if (!confirm("この曲をリストから外しますか？")) return; stopPreview(); await Fav.remove(f); favs = favs.filter(x=>x.id!==f.id); closeSheet(); render(); };
 }
 
 /* ========== 思い出の曲 ==========
@@ -1303,7 +1545,10 @@ const IDEAS = {
 };
 let wishes = [];          // [{id, text, cat, done, doneAt, memId, createdAt}]
 let pendingWish = null;   // 思い出として記録中のやりたいこと
-async function saveWishes(){ await KV.set("wishes", wishes); markChanged(); }
+/* やりたいことは1件ずつ保存（だれが追加したか・だれがかなえたかも残す） */
+async function saveWish(w){ w.updatedAt = Date.now(); w.author = w.author || ME(); await Wish.put(w); }
+async function addWish(text, cat){ const w = stamp({id:uid(), text, cat, done:false, doneAt:"", doneBy:"", memId:""}); wishes.push(w); await Wish.put(w); return w; }
+async function setWishDone(w, done, memId=""){ w.done = done; w.doneAt = done ? todayStr() : ""; w.doneBy = done ? ME() : ""; w.memId = done ? (memId || w.memId || "") : ""; await saveWish(w); }
 function wishStats(){ const d = wishes.filter(w=>w.done).length; return {todo: wishes.length-d, done: d}; }
 function wishHomeCard(){
   const st = wishStats();
@@ -1361,7 +1606,7 @@ function openDraw(cat="all"){
       <div class="row"><button class="btn ghost" id="wdAgain">もう1パック開ける</button><button class="btn ghost" id="wdDone">やった（記録しない）</button></div>`;
     $("#wdAgain").onclick = again;
     $("#wdDid").onclick = () => { const w = cur; closeSheet(); setTimeout(()=>openEditor(null, {title:w.text}, w.id), 260); };
-    $("#wdDone").onclick = async () => { cur.done = true; cur.doneAt = todayStr(); await saveWishes(); toast("かなえた！🎉"); closeSheet(); render(); };
+    $("#wdDone").onclick = async () => { await setWishDone(cur, true); toast("かなえた！🎉"); closeSheet(); render(); };
   };
   function burst(){
     const bz = document.createElement("div"); bz.className = "burst";
@@ -1380,7 +1625,8 @@ function openDraw(cat="all"){
     cur = choices[Math.floor(Math.random()*choices.length)];
     const c = wcat(cur.cat);
     $("#wdFront").innerHTML = `<span class="corner" style="top:12px;left:14px">${c.e}</span><span class="corner" style="bottom:12px;right:14px;transform:rotate(180deg)">${c.e}</span>
-      <div class="cat">${c.e}</div><div class="cn">${c.n}</div><div class="txt">${esc(cur.text)}</div>`;
+      <div class="cat">${c.e}</div><div class="cn">${c.n}</div><div class="txt">${esc(cur.text)}</div>
+      ${cur.author?`<div style="margin-top:12px">${whoBadge(cur.author)}<span class="muted" style="font-size:11px"> のやりたいこと</span></div>`:""}`;
     pk.classList.add("torn"); navigator.vibrate?.(15);
     await wait(380);
     f.classList.add("rise");               // カードがパックから出てくる
@@ -1414,20 +1660,21 @@ function openWishList(){
     const todo = list.filter(w=>!w.done), done = list.filter(w=>w.done).sort((a,b)=>(b.doneAt||"").localeCompare(a.doneAt||""));
     const row = (w,i) => { const c = wcat(w.cat); const m = w.memId && memories.find(x=>x.id===w.memId);
       return `<div class="wl ${w.done?"done":""} ${i===0?"first":""}"><button class="ck" data-wck="${w.id}" aria-label="かなえた">${w.done?"✓":""}</button>
-        <div class="tx"><div class="t">${esc(w.text)}</div><div class="muted">${c.e} ${c.n}${w.done&&w.doneAt?` ・ ${jp(w.doneAt)}にかなえた`:""}</div>
+        <div class="tx"><div class="t">${esc(w.text)}</div><div class="muted">${whoBadge(w.author)} ${c.e} ${c.n}${w.done&&w.doneAt?` ・ ${jp(w.doneAt)}にかなえた`:""}</div>
         ${m?`<button class="muted" style="color:var(--accent);padding:2px 0" data-wmem="${m.id}">📖 思い出を見る</button>`:""}</div>
-        <button class="x" data-wdel="${w.id}" aria-label="削除">✕</button></div>`; };
+        ${canEdit(w)?`<button class="x" data-wdel="${w.id}" aria-label="削除">✕</button>`:""}</div>`; };
     $("#wlBody").innerHTML = `
       <div class="card"><b>やりたいこと（${todo.length}）</b>${todo.length?todo.map(row).join(""):`<p class="muted">${wishes.length?"このカテゴリはまだありません":"上の欄から追加するか、アイデア集から選んでね"}</p>`}</div>
       ${done.length?`<div class="card"><button style="width:100%;text-align:left;font-weight:700" id="wlToggle">🎉 かなえたこと（${done.length}） ${wlShowDone?"▲":"▼"}</button>
         ${wlShowDone?done.map(row).join(""):""}</div>`:""}`;
     $("#wlBody").querySelectorAll("[data-wck]").forEach(b => b.onclick = async () => {
-      const w = wishes.find(x=>x.id===b.dataset.wck); w.done = !w.done; w.doneAt = w.done ? todayStr() : ""; if (!w.done) w.memId = "";
-      await saveWishes(); draw(); if (w.done) toast("かなえた！🎉");
+      const w = wishes.find(x=>x.id===b.dataset.wck); await setWishDone(w, !w.done);
+      draw(); if (w.done) toast("かなえた！🎉");
     });
     $("#wlBody").querySelectorAll("[data-wdel]").forEach(b => b.onclick = async () => {
       if (!confirm("このやりたいことを削除しますか？")) return;
-      wishes = wishes.filter(x=>x.id!==b.dataset.wdel); await saveWishes(); draw();
+      const w = wishes.find(x=>x.id===b.dataset.wdel); if (!w || !canEdit(w)) return;
+      await Wish.remove(w); wishes = wishes.filter(x=>x.id!==w.id); draw();
     });
     $("#wlBody").querySelectorAll("[data-wmem]").forEach(b => b.onclick = () => { closeSheet(); setTimeout(()=>openDetail(b.dataset.wmem), 260); });
     const t = $("#wlToggle"); if (t) t.onclick = () => { wlShowDone = !wlShowDone; draw(); };
@@ -1443,8 +1690,7 @@ function openWishList(){
   $("#wlFilter").querySelectorAll("button").forEach(b => b.onclick = () => { wlFilter = b.dataset.f; $("#wlFilter").querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===b)); draw(); });
   const add = async () => {
     const text = $("#wlText").value.trim(); if (!text) return toast("やりたいことを入れてね");
-    wishes.push({id:uid(), text, cat:addCat, done:false, doneAt:"", memId:"", createdAt:Date.now()});
-    await saveWishes(); $("#wlText").value = ""; draw(); toast("追加しました");
+    await addWish(text, addCat); $("#wlText").value = ""; draw(); toast("追加しました");
   };
   $("#wlAdd").onclick = add;
   $("#wlText").onkeydown = e => { if (e.key==="Enter" && !e.isComposing){ e.preventDefault(); add(); } };
@@ -1462,8 +1708,7 @@ function openWishList(){
           ${IDEAS[c.k].map(t=>`<button class="idea ${have.has(t)?"added":""}" data-it="${esc(t)}" data-ic="${c.k}">${have.has(t)?"✓ ":"＋ "}${esc(t)}</button>`).join("")}</div></div>`).join("")}`;
       s2.querySelectorAll("[data-it]").forEach(b => b.onclick = async () => {
         if (wishes.some(w=>w.text===b.dataset.it)) return;
-        wishes.push({id:uid(), text:b.dataset.it, cat:b.dataset.ic, done:false, doneAt:"", memId:"", createdAt:Date.now()});
-        await saveWishes(); paint();
+        await addWish(b.dataset.it, b.dataset.ic); paint();
       });
       $("#idClose").onclick = () => { s2.classList.remove("open"); draw(); };
     };
@@ -1527,7 +1772,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => setTab(b.
 /* ========== backup ========== */
 async function exportData(){
   toast("バックアップを準備中…");
-  const data = { app:"omoide", version:2, exportedAt:new Date().toISOString(), settings, memories, health, medlog, wishes };
+  const data = { app:"omoide", version:3, exportedAt:new Date().toISOString(), settings, memories, health, medlog, wishes, favs, reactions, nudges };
   const blob = new Blob([JSON.stringify(data)], {type:"application/json"});
   const name = `思い出バックアップ_${todayStr()}.json`;
   const file = new File([blob], name, {type:"application/json"});
@@ -1538,32 +1783,107 @@ async function exportData(){
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
     }
-    settings.lastBackup = todayStr(); settings.lastBackupAt = Date.now(); await KV.set("settings", settings); render(); toast("バックアップしました 💾");
+    settings.lastBackup = todayStr(); settings.lastBackupAt = Date.now(); await saveSettings(); render(); toast("バックアップしました 💾");
   } catch(err){ if (err.name!=="AbortError") alert("書き出しに失敗しました：" + err.message); }
 }
+/* 同じ id なら新しい方を残して合わせる（クラウド同期のときも同じ考え方） */
+async function mergeList(st, list, incoming){
+  let n = 0;
+  for (const rec of incoming || []){
+    if (!rec || !rec.id) continue;
+    const i = list.findIndex(x => x.id===rec.id);
+    if (i >= 0 && (list[i].updatedAt||0) >= (rec.updatedAt||0)) continue;
+    await st.put(rec);
+    if (rec.deleted){ if (i>=0) list.splice(i,1); continue; }
+    if (i >= 0) list[i] = rec; else { list.push(rec); n++; }
+  }
+  return n;
+}
+function legacyHealth(h, author){ return {...h, id:`${h.date}@her`, who:"her", author: h.author || author, updatedAt: h.updatedAt || 0}; }
 $("#importInput").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   try {
     const data = JSON.parse(await f.text());
     if (data.app!=="omoide" || !Array.isArray(data.memories)) throw new Error("このアプリのバックアップではないようです");
-    const ids = new Set(memories.map(m=>m.id));
-    const add = data.memories.filter(m=>!ids.has(m.id));
-    const hd = new Set(health.map(h=>h.date));
-    const addH = (data.health||[]).filter(h=>!hd.has(h.date));
-    if (!confirm(`思い出${data.memories.length}件（新しいもの${add.length}件）、体調${(data.health||[]).length}日分（新しいもの${addH.length}日）が入っています。\n読み込みますか？（今あるデータは消えません）`)) return;
-    for (const m of add) await Mem.put(m);
-    for (const h of addH) await Health.put(h);
-    memories.push(...add); health.push(...addH);
-    if (Array.isArray(data.wishes)){ const wi = new Set(wishes.map(w=>w.id)); wishes.push(...data.wishes.filter(w=>!wi.has(w.id))); await KV.set("wishes", wishes); }
+    const old = (data.version||1) < 3;
+    const mems = data.memories.map(m => old && !m.author ? {...m, author:ME()} : m);
+    const hs = (data.health||[]).map(h => h.who ? h : legacyHealth(h, ME()));
+    const ws = (data.wishes||[]).map(w => old && !w.author ? {...w, author:ME()} : w);
+    if (!confirm(`思い出${mems.length}件・体調${hs.length}件・やりたいこと${ws.length}個などが入っています。\n読み込みますか？（今あるデータは消えず、新しい方が残ります）`)) return;
+    const a1 = await mergeList(Mem, memories, mems);
+    const a2 = await mergeList(Health, health, hs);
+    await mergeList(Wish, wishes, ws);
+    await mergeList(Fav, favs, data.favs);
+    await mergeList(React_, reactions, data.reactions);
+    await mergeList(Nudge, nudges, data.nudges);
     if (data.medlog) { for (const [k,v] of Object.entries(data.medlog)) medlog[k] = {...v, ...(medlog[k]||{})}; await KV.set("medlog", medlog); }
     if (data.settings){
-      if (!settings.start) settings = {...settings, ...data.settings};
-      else if (!(settings.meds||[]).length && (data.settings.meds||[]).length) settings.meds = data.settings.meds;
-      await KV.set("settings", settings); applyTheme();
+      const ds = migrateSettings({...data.settings});
+      if (!settings.start) Object.assign(settings, {names:ds.names, birthdays:ds.birthdays, start:ds.start, custom:ds.custom||[]});
+      if (!(settings.meds||[]).length && (ds.meds||[]).length) settings.meds = ds.meds;
+      await saveSettings(true); applyTheme();
     }
-    render(); toast(`思い出${add.length}件・体調${addH.length}日を読み込みました`);
+    render(); toast(`思い出${a1}件・体調${a2}件を追加しました`);
   } catch(err){ alert("読み込みに失敗しました：" + err.message); }
 };
+
+/* ========== はじめての画面：彼女／彼氏をえらぶ ========== */
+function migrateSettings(st){
+  // 旧形式（me/her/myBirthday/herBirthday）→ 新形式（names/birthdays）
+  if (st.me !== undefined || typeof st.her === "string") st.names = {him: st.me || st.names?.him || "", her: (typeof st.her==="string" ? st.her : "") || st.names?.her || ""};
+  if (st.myBirthday !== undefined || st.herBirthday !== undefined) st.birthdays = {him: st.myBirthday || "", her: st.herBirthday || ""};
+  st.names = st.names || {him:"", her:""}; st.birthdays = st.birthdays || {him:"", her:""};
+  delete st.me; delete st.her; delete st.myBirthday; delete st.herBirthday;
+  for (const m of st.meds || []) m.who = m.who || "her";
+  return st;
+}
+/* 今までのデータに「だれが書いたか」をつける（今まで記録していた人＝えらんだ人） */
+async function migrateLegacy(role){
+  for (const m of memories) if (!m.author){ m.author = role; await Mem.rawPut(m); }
+  for (const w of wishes) if (!w.author){ w.author = role; await Wish.rawPut(w); }
+  if (!health.length){
+    const old = await OldHealth.raw();
+    for (const h of old){ const r = legacyHealth(h, role); health.push(r); await Health.rawPut(r); }
+  }
+  const kw = await KV.get("wishes");
+  if (Array.isArray(kw) && kw.length){
+    for (const w of kw) if (!wishes.some(x=>x.id===w.id)){ const r = {...w, author:w.author||role, updatedAt:w.updatedAt||w.createdAt||0}; wishes.push(r); await Wish.rawPut(r); }
+    await KV.set("wishes", []);
+  }
+}
+function showOnboarding(){
+  let role = "", el = document.createElement("div");
+  el.className = "onb";
+  const hasData = memories.length || wishes.length;
+  el.innerHTML = `<div style="max-width:440px;margin:0 auto">
+    <div style="text-align:center;font-size:56px">💞</div>
+    <h1>ふたりの思い出</h1>
+    <p class="muted" style="text-align:center;margin:0">ふたりの日記・やりたいこと・曲・体調を残すアプリ</p>
+    <div class="card" style="margin-top:26px"><b>あなたはどっち？</b>
+      <div class="roles"><button data-r="her"><span class="e">👩</span>彼女</button><button data-r="him"><span class="e">👨</span>彼氏</button></div>
+      <label>あなたの名前</label><input id="ob_name" placeholder="名前を入力">
+      <label>相手の名前（あとからでもOK）</label><input id="ob_partner" placeholder="名前を入力">
+      ${hasData?`<p class="muted" style="margin:12px 0 0">今までの記録は、あなたが書いたものとして引き継ぎます。</p>`:""}
+      <div style="height:16px"></div><button class="btn" id="ob_go" disabled style="opacity:.5">はじめる</button></div>
+    <p class="muted" style="text-align:center">今はこのiPhoneの中だけで動きます。あとでクラウド連携すると、相手のiPhoneとつながります。</p></div>`;
+  document.body.appendChild(el);
+  const nm = el.querySelector("#ob_name"), pn = el.querySelector("#ob_partner"), go = el.querySelector("#ob_go");
+  el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => {
+    role = b.dataset.r; el.querySelectorAll("[data-r]").forEach(x=>x.classList.toggle("on", x===b));
+    const other = role==="her" ? "him" : "her";
+    nm.value = nm.value || settings.names?.[role] || ""; pn.value = pn.value || settings.names?.[other] || "";
+    go.disabled = false; go.style.opacity = 1;
+  });
+  go.onclick = async () => {
+    if (!role) return;
+    const other = role==="her" ? "him" : "her";
+    settings.role = role;
+    settings.names = {...(settings.names||{}), [role]: nm.value.trim(), [other]: pn.value.trim()};
+    await saveSettings(true);
+    await migrateLegacy(role);
+    el.remove(); render(); toast(`ようこそ、${nameOf(role)}さん`);
+  };
+}
 
 /* ========== icon (generated, no external files) ========== */
 function makeIcon(){
@@ -1580,16 +1900,19 @@ function makeIcon(){
 /* ========== boot ========== */
 (async function(){
   try {
-    const s = await KV.get("settings"); if (s) settings = {...DEFAULT_SETTINGS, ...s};
+    const s = await KV.get("settings"); if (s) settings = migrateSettings({...DEFAULT_SETTINGS, ...s});
     applyTheme();
     memories = await Mem.all();
     health = await Health.all();
     medlog = (await KV.get("medlog")) || {};
     lastChange = (await KV.get("lastChange")) || 0;
-    wishes = (await KV.get("wishes")) || [];
+    wishes = await Wish.all();
+    favs = await Fav.all(); reactions = await React_.all(); nudges = await Nudge.all();
+    await Sync.count();
   } catch(err){ applyTheme(); $("#view").innerHTML = `<div class="card">データを開けませんでした：${esc(err.message)}</div>`; return; }
   if (navigator.storage?.persist) navigator.storage.persist().catch(()=>{});
   render();
+  if (!settings.role) showOnboarding();
   // アプリに戻ってきたとき・日付が変わったときにホームの表示を更新
   document.addEventListener("visibilitychange", () => { if (!document.hidden && (tab==="home"||tab==="health") && !$("#sheet").classList.contains("open")) render(); });
   let resizeT; addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(()=>{ if (tab==="health") drawChart(); }, 150); });
