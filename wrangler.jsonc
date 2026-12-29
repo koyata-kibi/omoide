@@ -8,5 +8,10 @@
   "triggers": { "crons": ["* * * * *"] },
   "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
-  "vars": { "FIRESTORE": "https://firestore.googleapis.com/v1/projects/omoide-50e9d/databases/(default)/documents" }
+  "vars": { "FIRESTORE": "https://firestore.googleapis.com/v1/projects/omoide-50e9d/databases/(default)/documents" },
+  // プルリクエストごとの確認用ビルドの設定（本番とは別の保存場所になり、定時実行は動かない）
+  "previews": {
+    "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
+    "vars": { "FIRESTORE": "https://firestore.googleapis.com/v1/projects/omoide-50e9d/databases/(default)/documents" }
+  }
 }
