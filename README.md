@@ -4,12 +4,7 @@
 
 ## プッシュ通知
 
-`functions/` が送信役（Cloud Functions）、`sw.js` が受け取り役です。通知の中身は暗号文のまま届き、受け取った端末で開きます。サーバーに見えるのは、だれからだれへ通知があったかと、お薬の時刻だけです。
+`worker/` が送信役（Cloudflare Workers の無料プラン、カード登録なし）、`sw.js` が受け取り役です。通知の中身は暗号文のまま届き、受け取った端末で開きます。送信役に見えるのは、だれからだれへ通知があったかと、通知の宛先、お薬の時刻だけです。
 
-送信役とFirestoreのルールの反映（FirebaseをBlazeプランにしたあと、Cloud Shellで）：
-
-```
-git clone https://github.com/koyata-kibi/omoide.git && cd omoide && npm --prefix functions ci && firebase deploy --only functions,firestore:rules --force
-```
-
-初回は権限の準備が間に合わずに失敗することがあります。数分待って `firebase deploy --only functions,firestore:rules --force` をもう一度実行してください。
+1. Cloudflare の Workers & Pages でこのリポジトリを取り込む（名前は `omoide`、設定は `wrangler.jsonc` のまま）。以後、main に入った変更は自動で反映されます
+2. できたURL（`https://omoide.….workers.dev`）を `index.html` の `PUSH_URL` に入れる

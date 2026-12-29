@@ -24,22 +24,6 @@ service cloud.firestore {
       allow read, write: if signedIn() && me() == uid;
     }
 
-    // 通知の宛先（端末ごと）。本人だけが登録・更新・削除できる
-    match /pushSubs/{id} {
-      function okSub() {
-        let d = request.resource.data;
-        return d.keys().hasOnly(['uid', 'endpoint', 'p256dh', 'auth', 'times', 'at'])
-          && d.uid == me()
-          && d.endpoint is string && d.endpoint.size() <= 1000
-          && d.p256dh is string && d.p256dh.size() <= 200
-          && d.auth is string && d.auth.size() <= 100
-          && d.times is list && d.times.size() <= 50;
-      }
-      allow create: if signedIn() && okSub();
-      allow update: if signedIn() && resource.data.uid == me() && okSub();
-      allow delete: if signedIn() && resource.data.uid == me();
-    }
-
     // ふたりの部屋（申請もここ）
     match /couples/{cid} {
       function isMember() { return signedIn() && me() in resource.data.members; }
@@ -89,13 +73,6 @@ service cloud.firestore {
       }
       match /blobs/{id} {
         allow read, write: if memberOfRoom();
-      }
-      // 相手への通知（中身は暗号文）。書くだけで、読むのと消すのは送信役（Cloud Functions）だけ
-      match /notices/{id} {
-        allow create: if memberOfRoom()
-                      && request.resource.data.keys().hasOnly(['by', 'c'])
-                      && request.resource.data.by == me()
-                      && request.resource.data.c is string && request.resource.data.c.size() <= 3000;
       }
     }
   }

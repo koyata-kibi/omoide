@@ -1897,6 +1897,8 @@ function showOnboarding(){
    ・自分の秘密鍵はパスワードから作った鍵で包んで保存（機種変更しても同じパスワードで開ける） */
 // Firebaseの設定（公開してよい値）。未設定のあいだはクラウド機能は「準備中」と表示される
 const FB_CONFIG = { apiKey:"AIzaSyDadpQG3lKJUG2GqClwWT-fMn9OhDb2asg", projectId:"omoide-50e9d" };
+// 通知の送信役（worker/ を Cloudflare Workers に置いたURL）。空のあいだは通知は「準備中」と表示される
+const PUSH_URL = "";
 const Cloud = (() => {
   const qs = new URLSearchParams(location.search);
   const emu = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? qs.get("emu") : null;   // テスト用：ローカルのエミュレーター
@@ -2287,11 +2289,13 @@ const Cloud = (() => {
     medlog = (await KV.get("medlog")) || {};
   }
   /* ---- 通知 ----
-     中身を暗号化して couples/…/notices に置くと、Cloud Functions が相手の端末に届ける（functions/index.js）。
+     中身を暗号化して送信役（worker/index.js）に渡すと、相手の端末に届けてくれる。
      受け取った側では sw.js が pushRoom の鍵で開いて表示する */
+  const pushUrl = emu ? `http://${emu}:8787` : PUSH_URL;
+  const pushApi = (p, body) => http(`${pushUrl}/${p}`, body, "POST");
   async function dropNotices(){ notices = []; savedRoom = null; await KV.set("notices", []); await KV.set("pushRoom", null); }
   function notify(k, text){
-    if (!connected()) return;
+    if (!pushUrl || !connected()) return;
     notices.push({k, text:[...String(text).replace(/\s+/g, " ").trim()].slice(0, 120).join(""), cid:st.cid, at:Date.now()});
     KV.set("notices", notices).catch(()=>{});
     clearTimeout(pushT); if (busy) again = true; else sync();   // 声かけはすぐ届いてほしいので待たない
@@ -2300,8 +2304,8 @@ const Cloud = (() => {
     for (const n of list){
       if (n.cid === st.cid && Date.now() - n.at < 86400000){
         const c = await aesEnc(room.aes, te.encode(JSON.stringify({k:n.k, from:ME(), name:st.name, text:n.text})));
-        try { await commit([setW(`couples/${st.cid}/notices/${uid()}`, {by:st.uid, c}, {create:true})]); }
-        catch(e){ if (!(e.status >= 400 && e.status < 500)) throw e; }   // 送信側が未設定なら、通知だけあきらめる（同期は続ける）
+        try { await pushApi("notice", {cid:st.cid, id:uid(), c}); }
+        catch(e){ if (!(e.status >= 400 && e.status < 500)) return; }   // 送信役につながらないときは、次の同期でもう一度（同期そのものは続ける）
       }
       notices = notices.filter(x => x !== n); await KV.set("notices", notices);
     }
@@ -2343,8 +2347,7 @@ const Cloud = (() => {
   return {
     get enabled(){ return !!cfg; }, get st(){ return st; }, get incoming(){ return incoming; }, get busy(){ return busy; }, get lastError(){ return lastError; },
     needsHandle: () => !!(st.uid && !st.handle), hasPw: () => !!pendingPw,
-    connected, notify, commit:w => commit(w), setW, delW: p => ({delete:name(p)}), sha,
-    fnUrl: n => emu ? `http://${emu}:5001/${cfg.projectId}/asia-northeast1/${n}` : `https://asia-northeast1-${cfg.projectId}.cloudfunctions.net/${n}`,
+    connected, notify, pushApi, get pushUrl(){ return pushUrl; },
     signUp, login, setHandle, logout, find, request, cancel, accept, decline, unpair, sync, schedule, start,
     safetyCode: () => st.partner ? safety(JSON.parse(st.partner.pub), JSON.parse(st.pub)) : Promise.resolve("—"),
     async afterLogin(){ clearInterval(timer); timer = setInterval(() => { if (!document.hidden) sync(); }, 30000); await sync(); },
@@ -2352,10 +2355,10 @@ const Cloud = (() => {
 })();
 
 /* ========== プッシュ通知（Web Push） ==========
-   端末の宛先を pushSubs に登録しておくと、Cloud Functions が閉じているあいだも届けてくれる。
+   端末の宛先を送信役（worker/）に登録しておくと、閉じているあいだも届けてくれる。
    お薬の時刻だけは、サーバーが時間どおりに送れるように暗号化せずに置く（薬の名前は送らない） */
 const Push = (() => {
-  let st = {};   // {on, id, sig}
+  let st = {};   // {on, endpoint, sig}
   const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const standalone = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
   const save = () => KV.set("push", st);
@@ -2366,21 +2369,20 @@ const Push = (() => {
     return [...new Set(mine)].sort().slice(0, 50);
   }
   async function register(sub, fresh){
-    const j = sub.toJSON(), uid = Cloud.st.uid, id = `${uid}_${(await Cloud.sha(j.endpoint)).slice(0, 32)}`;
-    const data = {uid, endpoint:j.endpoint, p256dh:j.keys.p256dh, auth:j.keys.auth, times:times()};
-    const sig = JSON.stringify([data, todayStr()]);
+    const j = sub.toJSON(), data = {endpoint:j.endpoint, p256dh:j.keys.p256dh, auth:j.keys.auth, times:times()};
+    const sig = JSON.stringify([Cloud.st.uid, data, todayStr()]);
     if (!fresh && st.sig === sig) return;
-    if (st.id && (fresh || st.id !== id)) await Cloud.commit([Cloud.delW(`pushSubs/${st.id}`)]).catch(()=>{});
-    await Cloud.commit([Cloud.setW(`pushSubs/${id}`, {...data, at:Date.now()})]);
-    st = {on:true, id, sig}; await save();
+    if (st.endpoint && st.endpoint !== j.endpoint) await Cloud.pushApi("unsubscribe", {endpoint:st.endpoint}).catch(()=>{});
+    await Cloud.pushApi("subscribe", {...data, hello:!!fresh});
+    st = {on:true, endpoint:j.endpoint, sig}; await save();
   }
   async function subscribe(){
     const reg = await navigator.serviceWorker.ready;
     const cur = await reg.pushManager.getSubscription();
     if (cur) return cur;
     let key;
-    try { const r = await fetch(Cloud.fnUrl("pushKey")); if (!r.ok) throw 0; key = (await r.json()).key; }
-    catch(_){ throw new Error("通知の送信側につながりませんでした（Firebase側の準備がまだかもしれません）"); }
+    try { const r = await fetch(Cloud.pushUrl + "/key"); if (!r.ok) throw 0; key = (await r.json()).key; }
+    catch(_){ throw new Error("通知の送信役につながりませんでした。少し時間をおいてもう一度試してね"); }
     const raw = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
     return reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:raw});
   }
@@ -2390,16 +2392,16 @@ const Push = (() => {
     await register(await subscribe(), true);
   }
   async function off(){
-    const id = st.id; st = {}; await save();
+    const {endpoint} = st; st = {}; await save();
     if (!supported()) return;
-    if (id) await Cloud.commit([Cloud.delW(`pushSubs/${id}`)]).catch(()=>{});
+    if (endpoint) await Cloud.pushApi("unsubscribe", {endpoint}).catch(()=>{});
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = await reg?.pushManager.getSubscription(); if (sub) await sub.unsubscribe();
   }
   // 宛先やお薬の時間が変わっていたら登録し直す
   let running = null;
   function refresh(){
-    if (!st.on || !Cloud.st.handle || !supported() || Notification.permission !== "granted") return Promise.resolve();
+    if (!st.on || !Cloud.pushUrl || !Cloud.st.handle || !supported() || Notification.permission !== "granted") return Promise.resolve();
     return running ||= (async () => { try { await register(await subscribe()); } catch(_){} finally { running = null; } })();
   }
   async function start(){
@@ -2413,6 +2415,7 @@ const Push = (() => {
     const box = (sub, body="") => `<div class="card" id="pushCard"><b>🔔 通知</b><p class="muted" style="margin:4px 0 10px">${sub}</p>${body}</div>`;
     const about = "声かけ・新しい日記・曲の追加と、自分のお薬の時間を、アプリを閉じていてもお知らせします。";
     if (!Cloud.enabled) return "";
+    if (!Cloud.pushUrl) return box("準備中です。もうすぐ、アプリを閉じていても声かけやお薬の時間をお知らせできるようになります。");
     if (!supported()) return box(ios && standalone()
       ? "このホーム画面のアイコンでは通知を使えないようです。iOSを16.4以降にしても変わらないときは、アイコンの追加し直しが必要です。<b>古いアイコンを消すと中のデータも消える</b>ので、先に下の「バックアップ」でファイルに保存し、新しいアイコンで復元できてから消してください。"
       : ios ? "iPhoneでは、Safariの共有ボタンから「ホーム画面に追加」したアプリで使えます（iOS 16.4以降）。" : "このブラウザーは通知に対応していません。");
