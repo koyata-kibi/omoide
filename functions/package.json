@@ -1,0 +1,12 @@
+{
+  "name": "omoide-functions",
+  "private": true,
+  "description": "おもいで：プッシュ通知の送信役",
+  "main": "index.js",
+  "engines": { "node": "24" },
+  "dependencies": {
+    "firebase-admin": "^14.7.0",
+    "firebase-functions": "^7.4.1",
+    "web-push": "^4.0.0"
+  }
+}
