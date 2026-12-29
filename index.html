@@ -1898,7 +1898,7 @@ function showOnboarding(){
 // Firebaseの設定（公開してよい値）。未設定のあいだはクラウド機能は「準備中」と表示される
 const FB_CONFIG = { apiKey:"AIzaSyDadpQG3lKJUG2GqClwWT-fMn9OhDb2asg", projectId:"omoide-50e9d" };
 // 通知の送信役（worker/ を Cloudflare Workers に置いたURL）。空のあいだは通知は「準備中」と表示される
-const PUSH_URL = "";
+const PUSH_URL = "https://omoide.25yj8wjd8n.workers.dev";
 const Cloud = (() => {
   const qs = new URLSearchParams(location.search);
   const emu = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? qs.get("emu") : null;   // テスト用：ローカルのエミュレーター
