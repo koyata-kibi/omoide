@@ -11,6 +11,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>ふたりの思い出</title>
 <link rel="apple-touch-icon" id="touchIcon">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <style>
 :root{
@@ -779,10 +780,12 @@ function renderHealth(){
         <button class="muted" data-medit="${m.id}">編集</button></div>`;
     }
     h += `</div>`;
-    if (settings.meds.some(m => (m.who||"her")===ME()))
+    if (settings.meds.some(m => (m.who||"her")===ME()) && Push.on)
+      h += `<p class="muted" style="margin:10px 0 0">🔔 自分のお薬の時間になると、このアプリから通知が届きます。以前カレンダーに登録した「お薬の時間」は、二重に鳴らないように消してください。</p>`;
+    else if (settings.meds.some(m => (m.who||"her")===ME()))
       h += `<div style="height:10px"></div><button class="btn" id="icsBtn">🔔 iPhoneのカレンダーに通知を登録</button>
-      <p class="muted" style="margin:8px 0 0">自分のお薬の時間ごとに、毎日くり返す予定（通知つき）をカレンダーに追加します。お薬や時間を変えたら、カレンダーの古い「お薬の時間」を消してから、もう一度登録してください。</p>`;
-    else h += `<p class="muted" style="margin:10px 0 0">${esc(nameOf(PARTNER()))}のお薬です。飲んでいない時間を過ぎると「💬 声かけ」でひとこと送れます。</p>`;
+      <p class="muted" style="margin:8px 0 0">自分のお薬の時間ごとに、毎日くり返す予定（通知つき）をカレンダーに追加します。お薬や時間を変えたら、カレンダーの古い「お薬の時間」を消してから、もう一度登録してください。設定の「🔔 通知」をオンにすると、カレンダーなしでアプリから通知できます。</p>`;
+    else h += `<p class="muted" style="margin:10px 0 0">${esc(nameOf(PARTNER()))}のお薬です。飲んでいない時間を過ぎると「💬 声かけ」でひとこと送れます。時間を変えたときは、相手がアプリを開いたあとから新しい時間で通知されます。</p>`;
   } else {
     h += `<p class="muted">お薬の名前と飲む時間（複数OK）を登録すると、ホームに「今日のお薬」が出ます。飲む本人はカレンダー通知も設定できます。</p>`;
   }
@@ -832,6 +835,7 @@ function renderSettings(){
     <div class="ann first"><div class="left"><div class="t">${roleIcon(ME())} ${esc(nameOf(ME()))}（${roleLabel(ME())}）</div>
       <div class="muted">相手：${roleIcon(PARTNER())} ${esc(nameOf(PARTNER()))}（${roleLabel(PARTNER())}）</div></div></div>
     ${cloudCard()}</div>`;
+  h += Push.card();
   h += `<div class="card"><b>ふたりのこと</b>
     <div class="row"><div><label>彼氏の名前</label><input id="s_him" value="${esc(s.names?.him)}" placeholder="名前を入力"></div>
     <div><label>彼女の名前</label><input id="s_her" value="${esc(s.names?.her)}" placeholder="名前を入力"></div></div>
@@ -1063,7 +1067,7 @@ function bindView(){
       if (!confirm("この記念日を削除しますか？")) return;
       settings.custom.splice(Number(b.dataset.delcustom),1); await KV.set("settings", settings); render();
     });
-    bindCloud(v);
+    bindCloud(v); Push.bind(v);
     $("#exportBtn").onclick = exportData;
     v.querySelectorAll("[data-every]").forEach(b => b.onclick = async () => { settings.backupEvery = Number(b.dataset.every); await KV.set("settings", settings); render(); });
     $("#importBtn").onclick = () => $("#importInput").click();
@@ -1151,7 +1155,7 @@ async function saveDraft(){
   stamp(draft);
   try { await Mem.put(draft); } catch(err){ return alert("保存できませんでした：" + err.message); }
   const i = memories.findIndex(x=>x.id===draft.id);
-  if (i>=0) memories[i]=draft; else memories.push(draft);
+  if (i>=0) memories[i]=draft; else { memories.push(draft); Cloud.notify("diary", draft.title || draft.note || "写真を追加しました"); }
   if (pendingWish){
     const w = wishes.find(x=>x.id===pendingWish);
     if (w){ await setWishDone(w, true, draft.id); w.doneAt = draft.date; await saveWish(w); }
@@ -1294,18 +1298,18 @@ function openMedEditor(id){
     if (!d.name) return toast("お薬の名前を入れてね");
     if (!d.times.length) { const t=$("#m_t").value; if (t) d.times.push(t); else return toast("時間を追加してね"); }
     settings.meds = (settings.meds||[]).filter(m=>m.id!==d.id).concat([d]);
-    await saveSettings(true); closeSheet(); render();
-    toast(cur ? "保存しました（カレンダーも登録し直してね）" : "追加しました");
+    await saveSettings(true); Push.refresh(); closeSheet(); render();
+    toast(cur && !Push.on ? "保存しました（カレンダーも登録し直してね）" : cur ? "保存しました" : "追加しました");
   };
   const del = $("#mDel");
   if (del) del.onclick = async () => {
     if (!confirm("このお薬を削除しますか？")) return;
-    settings.meds = settings.meds.filter(m=>m.id!==d.id); await saveSettings(true); closeSheet(); render();
+    settings.meds = settings.meds.filter(m=>m.id!==d.id); await saveSettings(true); Push.refresh(); closeSheet(); render();
   };
 }
 
 /* ========== 声かけ（例：彼氏から「お薬飲んだ？」） ==========
-   今は送信待ちとして保存するだけ。クラウド連携後に Sync.push で相手へ届け、Web Push で通知する予定 */
+   同期で相手へ届け、相手が通知をオンにしていれば Web Push でも知らせる（Cloud.notify） */
 const NUDGES = ["お薬の時間だよ💊","お薬飲んだ？","無理しないでね","今日もおつかれさま","大好きだよ"];
 function openNudge(to, medName=""){
   const s2 = $("#sheet2");
@@ -1313,12 +1317,12 @@ function openNudge(to, medName=""){
   s2.innerHTML = `<div class="sheet-head"><button id="ngClose">閉じる</button><b>${esc(nameOf(to))}に声かけ</b><span style="width:40px"></span></div>
     <div class="chips">${presets.map((t,i)=>`<button data-np="${i}">${esc(t)}</button>`).join("")}</div>
     <label>自分の言葉で</label><div class="placebox"><input id="ngText" placeholder="ひとこと" enterkeyhint="send"><button id="ngSend">送る</button></div>
-    <p class="muted">${Cloud.connected() ? `${esc(nameOf(to))}のiPhoneに届きます（アプリを開いたときに表示されます）。` : `相手とつながるまでは「送信待ち」として保存され、つながったあとに${esc(nameOf(to))}のiPhoneへ届きます。`}</p>`;
+    <p class="muted">${Cloud.connected() ? `${esc(nameOf(to))}のiPhoneに届きます。相手が設定で通知をオンにしていれば、アプリを閉じていてもお知らせが出ます。` : `相手とつながるまでは「送信待ち」として保存され、つながったあとに${esc(nameOf(to))}のiPhoneへ届きます。`}</p>`;
   const close = () => s2.classList.remove("open");
   const send = async text => {
     if (!text) return toast("ひとこと入れてね");
     const n = stamp({id:uid(), from:ME(), to, text, kind: medName ? "med" : "msg"});
-    nudges.push(n); await Nudge.put(n); close(); render(); toast(Cloud.connected() ? "送りました" : "送信待ちに入れました（つながったあとに届きます）");
+    nudges.push(n); await Nudge.put(n); Cloud.notify("nudge", text); close(); render(); toast(Cloud.connected() ? "送りました" : "送信待ちに入れました（つながったあとに届きます）");
   };
   s2.querySelectorAll("[data-np]").forEach(b => b.onclick = () => send(presets[Number(b.dataset.np)]));
   $("#ngSend").onclick = () => send($("#ngText").value.trim());
@@ -1336,7 +1340,7 @@ function openFavEditor(song){
   $("#fvCancel").onclick = closeSheet;
   $("#fvSave").onclick = $("#fvSave2").onclick = async () => {
     const f = stamp({id:uid(), song, note:$("#fvNote").value.trim()});
-    favs.push(f); await Fav.put(f); closeSheet(); render(); toast("ふたりの曲に追加しました");
+    favs.push(f); await Fav.put(f); Cloud.notify("song", songLabel(song) + (f.note ? `「${f.note}」` : "")); closeSheet(); render(); toast("ふたりの曲に追加しました");
   };
 }
 function openFavDetail(id){
@@ -1893,6 +1897,8 @@ function showOnboarding(){
    ・自分の秘密鍵はパスワードから作った鍵で包んで保存（機種変更しても同じパスワードで開ける） */
 // Firebaseの設定（公開してよい値）。未設定のあいだはクラウド機能は「準備中」と表示される
 const FB_CONFIG = { apiKey:"AIzaSyDadpQG3lKJUG2GqClwWT-fMn9OhDb2asg", projectId:"omoide-50e9d" };
+// 通知の送信役（worker/ を Cloudflare Workers に置いたURL）。空のあいだは通知は「準備中」と表示される
+const PUSH_URL = "";
 const Cloud = (() => {
   const qs = new URLSearchParams(location.search);
   const emu = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? qs.get("emu") : null;   // テスト用：ローカルのエミュレーター
@@ -1910,6 +1916,8 @@ const Cloud = (() => {
   let room = null;        // {aes, hmac}
   let pendingPw = "";     // ID登録が終わるまでだけメモリに持つ
   let incoming = [];      // 届いている申請
+  let notices = [];       // 相手に送る通知の待ち行列 [{k, text, cid, at}]
+  let again = false, savedRoom;
   let busy = false, lastError = "", timer = 0, pushT = 0;
   const save = () => KV.set("cloud", st);
 
@@ -2053,6 +2061,8 @@ const Cloud = (() => {
     return "ok";
   }
   async function logout(){
+    await Push.off().catch(()=>{});
+    await dropNotices();
     clearInterval(timer); st = {}; keys = null; room = null; incoming = []; await save(); await KV.set("cloudKeys", null);
   }
 
@@ -2123,7 +2133,7 @@ const Cloud = (() => {
     const w = [setW(`users/${st.uid}`, {cid:""}, {mask:["cid"]})];
     if (c && c.members.includes(st.uid)) w.unshift(setW(`couples/${st.cid}`, {members:c.members.filter(m => m!==st.uid), status:"left"}, {mask:["members","status"]}));
     await commit(w);
-    st.cid = ""; st.couple = null; st.partner = null; st.lastPull = ""; room = null; await save();
+    st.cid = ""; st.couple = null; st.partner = null; st.lastPull = ""; room = null; await save(); await dropNotices();
   }
   async function becameConnected(p){
     st.partner = {uid:p.uid, handle:p.handle, name:p.name, role:p.role, pub:p.pub};
@@ -2278,6 +2288,28 @@ const Cloud = (() => {
     favs = await Fav.all(); reactions = await React_.all(); nudges = await Nudge.all();
     medlog = (await KV.get("medlog")) || {};
   }
+  /* ---- 通知 ----
+     中身を暗号化して送信役（worker/index.js）に渡すと、相手の端末に届けてくれる。
+     受け取った側では sw.js が pushRoom の鍵で開いて表示する */
+  const pushUrl = emu ? `http://${emu}:8787` : PUSH_URL;
+  const pushApi = (p, body) => http(`${pushUrl}/${p}`, body, "POST");
+  async function dropNotices(){ notices = []; savedRoom = null; await KV.set("notices", []); await KV.set("pushRoom", null); }
+  function notify(k, text){
+    if (!pushUrl || !connected()) return;
+    notices.push({k, text:[...String(text).replace(/\s+/g, " ").trim()].slice(0, 120).join(""), cid:st.cid, at:Date.now()});
+    KV.set("notices", notices).catch(()=>{});
+    clearTimeout(pushT); if (busy) again = true; else sync();   // 声かけはすぐ届いてほしいので待たない
+  }
+  async function sendNotices(list){
+    for (const n of list){
+      if (n.cid === st.cid && Date.now() - n.at < 86400000){
+        const c = await aesEnc(room.aes, te.encode(JSON.stringify({k:n.k, from:ME(), name:st.name, text:n.text})));
+        try { await pushApi("notice", {cid:st.cid, id:uid(), c}); }
+        catch(e){ if (!(e.status >= 400 && e.status < 500)) return; }   // 送信役につながらないときは、次の同期でもう一度（同期そのものは続ける）
+      }
+      notices = notices.filter(x => x !== n); await KV.set("notices", notices);
+    }
+  }
   const sheetOpen = () => $("#sheet").classList.contains("open") || $("#sheet2").classList.contains("open");
   async function sync(manual=false){
     if (!cfg || !st.handle || busy) return;
@@ -2285,23 +2317,27 @@ const Cloud = (() => {
     try {
       const before = JSON.stringify([st.couple?.status, incoming.length]);
       await refresh();
+      if (savedRoom !== room){ await KV.set("pushRoom", room ? room.aes : null); savedRoom = room; }
       let changed = 0;
       if (connected()){
         changed = await pull();
         if (st.needEnqueue){ st.needEnqueue = false; await enqueueAll(); }
-        await push(); st.lastSync = Date.now(); await save();
+        const ns = [...notices];   // 本体より先に通知だけ届かないように、先に控えてから送る
+        await push(); await sendNotices(ns); st.lastSync = Date.now(); await save();
       }
       lastError = "";
       if (changed) await reload();
+      Push.refresh();
       if ((changed || before !== JSON.stringify([st.couple?.status, incoming.length]) || manual) && !sheetOpen()) render();
       if (manual) toast(connected() ? "同期しました" : "確認しました");
     } catch(e){ lastError = e.message; if (manual) toast(e.message); }
-    finally { busy = false; }
+    finally { busy = false; if (again){ again = false; sync(); } }
   }
   function schedule(){ if (!connected()) return; clearTimeout(pushT); pushT = setTimeout(() => sync(), 2500); }
   async function start(){
     st = (await KV.get("cloud")) || {}; st.kvU ||= {};
     keys = await KV.get("cloudKeys") || null;
+    notices = (await KV.get("notices")) || [];
     if (!cfg || !st.uid) return;
     if (st.handle && !keys){ st = {}; await save(); return; }
     sync();
@@ -2311,10 +2347,94 @@ const Cloud = (() => {
   return {
     get enabled(){ return !!cfg; }, get st(){ return st; }, get incoming(){ return incoming; }, get busy(){ return busy; }, get lastError(){ return lastError; },
     needsHandle: () => !!(st.uid && !st.handle), hasPw: () => !!pendingPw,
-    connected, signUp, login, setHandle, logout, find, request, cancel, accept, decline, unpair, sync, schedule, start,
+    connected, notify, pushApi, get pushUrl(){ return pushUrl; },
+    signUp, login, setHandle, logout, find, request, cancel, accept, decline, unpair, sync, schedule, start,
     safetyCode: () => st.partner ? safety(JSON.parse(st.partner.pub), JSON.parse(st.pub)) : Promise.resolve("—"),
     async afterLogin(){ clearInterval(timer); timer = setInterval(() => { if (!document.hidden) sync(); }, 30000); await sync(); },
   };
+})();
+
+/* ========== プッシュ通知（Web Push） ==========
+   端末の宛先を送信役（worker/）に登録しておくと、閉じているあいだも届けてくれる。
+   お薬の時刻だけは、サーバーが時間どおりに送れるように暗号化せずに置く（薬の名前は送らない） */
+const Push = (() => {
+  let st = {};   // {on, endpoint, sig}
+  const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const standalone = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  const save = () => KV.set("push", st);
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  // お薬の時刻をUTCに直したもの
+  function times(){
+    const mine = todaysDoses().filter(d => (d.med.who||"her") === ME()).map(d => { const [h, m] = d.time.split(":").map(Number), t = new Date(); t.setHours(h, m, 0, 0); return t.toISOString().slice(11, 16); });
+    return [...new Set(mine)].sort().slice(0, 50);
+  }
+  async function register(sub, fresh){
+    const j = sub.toJSON(), data = {endpoint:j.endpoint, p256dh:j.keys.p256dh, auth:j.keys.auth, times:times()};
+    const sig = JSON.stringify([Cloud.st.uid, data, todayStr()]);
+    if (!fresh && st.sig === sig) return;
+    if (st.endpoint && st.endpoint !== j.endpoint) await Cloud.pushApi("unsubscribe", {endpoint:st.endpoint}).catch(()=>{});
+    await Cloud.pushApi("subscribe", {...data, hello:!!fresh});
+    st = {on:true, endpoint:j.endpoint, sig}; await save();
+  }
+  async function subscribe(){
+    const reg = await navigator.serviceWorker.ready;
+    const cur = await reg.pushManager.getSubscription();
+    if (cur) return cur;
+    let key;
+    try { const r = await fetch(Cloud.pushUrl + "/key"); if (!r.ok) throw 0; key = (await r.json()).key; }
+    catch(_){ throw new Error("通知の送信役につながりませんでした。少し時間をおいてもう一度試してね"); }
+    const raw = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+    return reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:raw});
+  }
+  async function enable(){
+    // 許可の確認は、ボタンを押した直後でないと出せない
+    if (await Notification.requestPermission() !== "granted") throw new Error("通知が許可されませんでした");
+    await register(await subscribe(), true);
+  }
+  async function off(){
+    const {endpoint} = st; st = {}; await save();
+    if (!supported()) return;
+    if (endpoint) await Cloud.pushApi("unsubscribe", {endpoint}).catch(()=>{});
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription(); if (sub) await sub.unsubscribe();
+  }
+  // 宛先やお薬の時間が変わっていたら登録し直す
+  let running = null;
+  function refresh(){
+    if (!st.on || !Cloud.pushUrl || !Cloud.st.handle || !supported() || Notification.permission !== "granted") return Promise.resolve();
+    return running ||= (async () => { try { await register(await subscribe()); } catch(_){} finally { running = null; } })();
+  }
+  async function start(){
+    st = (await KV.get("push")) || {};
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.addEventListener("message", e => { if (e.data?.go) go(e.data.go); if (e.data?.sync) Cloud.sync(); });
+    await navigator.serviceWorker.register("sw.js");
+  }
+  function go(t){ if (["home","list","two","health","settings"].includes(t) && !$("#sheet").classList.contains("open")) setTab(t); }
+  function card(){
+    const box = (sub, body="") => `<div class="card" id="pushCard"><b>🔔 通知</b><p class="muted" style="margin:4px 0 10px">${sub}</p>${body}</div>`;
+    const about = "声かけ・新しい日記・曲の追加と、自分のお薬の時間を、アプリを閉じていてもお知らせします。";
+    if (!Cloud.enabled) return "";
+    if (!Cloud.pushUrl) return box("準備中です。もうすぐ、アプリを閉じていても声かけやお薬の時間をお知らせできるようになります。");
+    if (!supported()) return box(ios && standalone()
+      ? "このホーム画面のアイコンでは通知を使えないようです。iOSを16.4以降にしても変わらないときは、アイコンの追加し直しが必要です。<b>古いアイコンを消すと中のデータも消える</b>ので、先に下の「バックアップ」でファイルに保存し、新しいアイコンで復元できてから消してください。"
+      : ios ? "iPhoneでは、Safariの共有ボタンから「ホーム画面に追加」したアプリで使えます（iOS 16.4以降）。" : "このブラウザーは通知に対応していません。");
+    if (!Cloud.st.handle) return box(about + "使うには、先に上で登録かログインをしてください。");
+    if (Notification.permission === "denied") return box("通知がオフになっています。iPhoneの「設定」→「通知」→「ふたりの思い出」で許可してください。");
+    if (st.on && Notification.permission === "granted") return box(about, `<div class="ann first" style="padding-top:0"><div class="left"><div class="t">オン</div><div class="muted">このiPhoneに届きます</div></div></div>
+      <div class="row2"><button class="btn ghost" id="pTest">テスト通知</button><button class="btn small ghost" id="pOff" style="width:100%">オフにする</button></div>`);
+    return box(about + "お薬の時間に送るため、時刻だけは暗号化せずにサーバーに置きます（薬の名前は送りません）。", `<button class="btn" id="pOn">通知をオンにする</button>`);
+  }
+  function bind(v){
+    const on = (id, fn, ok) => { const b = v.querySelector("#" + id); if (b) b.onclick = async () => {
+      b.disabled = true;
+      try { await fn(); toast(ok); render(); } catch(e){ toast(e.message); b.disabled = false; }
+    }; };
+    on("pOn", enable, "通知をオンにしました");
+    on("pTest", async () => register(await subscribe(), true), "まもなくテスト通知が届きます");
+    on("pOff", off, "通知をオフにしました");
+  }
+  return { get on(){ return !!st.on && supported() && Notification.permission === "granted"; }, start, refresh, off, card, bind, go };
 })();
 
 /* ---- 設定画面：クラウドのカード ---- */
@@ -2451,7 +2571,11 @@ function makeIcon(){
     await Sync.count();
   } catch(err){ applyTheme(); $("#view").innerHTML = `<div class="card">データを開けませんでした：${esc(err.message)}</div>`; return; }
   if (navigator.storage?.persist) navigator.storage.persist().catch(()=>{});
+  await Push.start().catch(()=>{});
+  const goTo = /^#go=(\w+)$/.exec(location.hash);
+  if (goTo) history.replaceState(null, "", location.pathname + location.search);
   render();
+  if (goTo) Push.go(goTo[1]);
   if (!settings.role) showOnboarding();
   Cloud.start().catch(()=>{});
   // アプリに戻ってきたとき・日付が変わったときにホームの表示を更新

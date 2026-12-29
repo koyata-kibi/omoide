@@ -1,0 +1,12 @@
+// プッシュ通知の送信役（Cloudflare Workers の無料プランで動く）
+{
+  "name": "omoide",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "triggers": { "crons": ["* * * * *"] },
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
+  "vars": { "FIRESTORE": "https://firestore.googleapis.com/v1/projects/omoide-50e9d/databases/(default)/documents" }
+}
